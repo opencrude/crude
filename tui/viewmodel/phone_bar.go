@@ -25,6 +25,13 @@ func (m *App) phoneBar(health connectionHealth, right []shellheader.Segment) (le
 	nerd := panelchrome.NerdFont(m.Theme)
 	menu := shellheader.Segment{Text: ui.MenuIcon.ForFont(nerd), Tooltip: "Menu", Role: ui.ColorFg, Action: "navigation.open"}
 	back := shellheader.Segment{Text: ui.ActionIcon{Text: "←", Nerd: "\U000f004d"}.ForFont(nerd), Tooltip: "Back", Role: ui.ColorFg, Action: "navigation.back"}
+	if m.details.open {
+		back.Action = "details.back"
+		if health.away() || health.brand != shellheader.ConnectionReady {
+			trailing = append(trailing, health.signal(nerd))
+		}
+		return []shellheader.Segment{back}, []shellheader.Segment{{Text: "Details", Role: ui.ColorFg}}, trailing
+	}
 	name := ""
 	tab := m.activePhoneTab()
 	switch {
@@ -61,13 +68,13 @@ func (m *App) phoneBar(health connectionHealth, right []shellheader.Segment) (le
 		name = m.phoneSessionSettings().PhoneTitle()
 	case tab == phoneTabChats && m.activeAgentTabID() != "":
 		// A chat opened from Agents goes back to the list. The title is
-		// the agent's name; an Incognito chat shows its mask beside the
+		// the one that the list shows; an Incognito chat shows its mask beside the
 		// chat options instead (below).
 		back.Action = "phone.chats"
 		leading = []shellheader.Segment{back}
 		name = m.activeTabTitle()
 		if node := m.ws.AgentMgr().Node(m.activeAgentTabID()); node != nil {
-			name = m.agentName(node)
+			name = m.chatLabel(node)
 		}
 	case tab == phoneTabChanges && m.gitPanelOpen():
 		leading = []shellheader.Segment{menu}
@@ -270,7 +277,7 @@ func (m *App) deviceBack() tea.Cmd {
 	if !m.phoneChrome() || m.escapeClosesOverlay() {
 		return func() tea.Msg { return tea.KeyPressMsg{Code: tea.KeyEsc} }
 	}
-	if m.sidebarHostVisible() && m.clearSidebarMarks() {
+	if !m.details.open && m.sidebarHostVisible() && m.clearSidebarMarks() {
 		m.rootHost.MarkLayout()
 		return nil
 	}

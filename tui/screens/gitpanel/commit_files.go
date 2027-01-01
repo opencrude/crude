@@ -40,7 +40,9 @@ type CommitFiles struct {
 // row, so that a deep path costs one level.
 func PrepareCommitFiles(files []gitrepo.CommitFile) CommitFiles {
 	sorted := slices.Clone(files)
-	slices.SortFunc(sorted, func(a, b gitrepo.CommitFile) int { return strings.Compare(a.Path, b.Path) })
+	// A review can contain both the staged and working change of a path.
+	// Keep them in document order so each row opens its own comparison.
+	slices.SortStableFunc(sorted, func(a, b gitrepo.CommitFile) int { return strings.Compare(a.Path, b.Path) })
 	tree := CommitFiles{nodes: make([]commitNode, 0, len(sorted)+len(sorted)/2)}
 	for i := range sorted {
 		tree.added += sorted[i].Added

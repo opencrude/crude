@@ -4,6 +4,7 @@ import (
 	"unicode/utf8"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/surface"
 )
@@ -144,6 +145,7 @@ var largeGlyphs = map[rune]string{
 	'\uf075': "\U000f017a", // comment
 	'\uf021': "\U000f0450", // refresh
 	'\uf0e2': "\U000f054c", // undo
+	'\uf01e': "\U000f044e", // redo
 	'\uf06e': "\U000f0208", // eye
 	'\uf15b': "\U000f0214", // file
 	'\uf007': "\U000f0004", // person
@@ -172,11 +174,22 @@ func LargeIcon(icon, mark string) string {
 	if !IsLargeIcon(icon) {
 		return icon
 	}
+	icon = singleGlyph(icon)
 	r, _ := utf8.DecodeRuneInString(icon)
 	if glyph, ok := largeGlyphs[r]; ok {
 		icon = glyph
 	}
 	return icon + mark
+}
+
+// singleGlyph is the form of an icon that the page can draw at any size. The
+// stack of the chats has two cells in Crude's own font, as the logos beside it
+// have, and only a single glyph can grow.
+func singleGlyph(icon string) string {
+	if icon != "" && icon == fileicons.AgentLogo("chat") {
+		return chatStackGlyph
+	}
+	return icon
 }
 
 // CloseIcon is the cross that closes a sheet, a bar or an open item. Every
@@ -198,7 +211,7 @@ const textIconMark = "\U0010F014"
 // PaintTextIcon writes icon at (x, y) as tall as the text of its row, where
 // the viewer is a phone (IsLargeIcon), over the two cells of a large icon.
 func PaintTextIcon(buf *surface.CellBuffer, x, y int, icon string, fg, bg cell.Color) {
-	buf.WriteString(x, y, icon, fg, bg, 0)
+	buf.WriteString(x, y, singleGlyph(icon), fg, bg, 0)
 	buf.WriteString(x+1, y, textIconMark, fg, bg, 0)
 }
 
@@ -257,6 +270,7 @@ func PaintLargeIcon(buf *surface.CellBuffer, x, y int, icon string, fg, bg cell.
 // viewer draws large (PaintIcon). Other icons, such as a status letter, an
 // emoji or the logo of an agent, which has two cells already, stay text.
 func IsLargeIcon(icon string) bool {
+	icon = singleGlyph(icon)
 	r, size := utf8.DecodeRuneInString(icon)
 	return size > 0 && size == len(icon) && (r >= 0xE000 && r <= 0xF8FF || r >= 0xF0000 && r <= 0xFFFFD)
 }

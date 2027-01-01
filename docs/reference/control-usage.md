@@ -143,6 +143,7 @@ reserves one icon column across all rows, even on rows without an icon.
 | Command palette list | `ui.List` with section headings, in the same column as the rows |
 | File tree | `ui.Tree` via `shelltree` |
 | Activity lists (Workspaces / Chats / Remote) | `ui.VirtualList` via `activitylist`. Search comes first. Start rows follow it. Workspace rows show names; hover and search include the full path. The current resource and the keyboard cursor are independent. |
+| [Details panel](main-view-panes.md#details-panel) | One `ui.VirtualList` and `ui.ScrollbarControl` in all three layouts. The list skips headings and plain facts on keyboard navigation. Wrapped values keep one row ID. Comparison rows use the folder tree and row painter from `gitpanel.CommitFiles`. |
 | Git change list | `gitpanel` grouped list with shared `RowCheckbox` controls for files and tri-state section headers. A shared checkbox `ToggleButton` selects all files eligible for staging; Stage N / Unstage N buttons act on the checked sets; without checks Stage all N takes every unstaged file, and Unstage does not show. Row buttons (plus, minus and an arrow back, or words without a Nerd Font) stage, unstage or discard the row under the pointer or the cursor. Every button at the right of a pane ends on one column (`actionEnd`): the status row, the message, the list toolbar and the rows, and the file and hunk headers of the diff. A blank column keeps them clear of the scrollbar, and they stay there without one. **Commit** is the only primary action. `gitdiff.PaintPath` shows a file as icon, name and quiet folder in every list of changes. The files and the commit half share a `SplitDivider` when both fit. Click or Enter opens a main-area `gitdiff.Document` review (sticky headers, folded gaps, unified/split). In the review each run of changed lines has a `RowCheckbox` that says whether it is staged. The line numbers of a split stand beside the middle, and the fill of a change crosses it (`flow.go`). |
 | Git repositories | `gitpanel` uses a native `VirtualList` with a scrollbar. The exact worktree root identifies a row. The displayed repository is independent of browsing focus. The visible list refreshes from the workspace Git catalog without taking focus or selecting a repository. |
 | Message list | ✅ `chatprojection.Renderer` export; `shellchat` paints message-level `ui.VirtualList`; all rows native `PaintLine` (markdown/thinking bridged at render time via `BridgeAnsiLine`); main `ScrollbarControl` |
@@ -308,6 +309,7 @@ selects only the background the strip sits on (shell `ColorBg` vs popup
 
 | Current | Target |
 |---------|--------|
+| Main view vs Details | A `ui.SplitDivider` on the left of the docked column changes its width. The drawer and phone page have no divider. |
 | File tree vs main view | `ui.SplitDivider` in `shelltree` / `activitylist` + `split.resize` → `Tree.Width` |
 | Activity icons vs sidebar or main view | Fixed toolbar border. Uses `ui.SplitDivider.SetResizable(false)` for shared paint without a hit target or resize action. |
 | Settings category sidebar | Shared activity list with the ordinary shell divider |

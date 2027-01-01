@@ -90,6 +90,7 @@ func (m *App) syncRailPlaces() {
 	if m.activity.rail == nil || m.agentRailWidth() == 0 {
 		return
 	}
+	m.activity.rail.SetDetails(m.details.open)
 	unread, running := m.workspaceCounts()
 	nerd := m.rootHost.Tokens().NerdFont()
 	place := func(tab workspacehub.Tab, icon ui.ActionIcon, name string, count int, state string, ink ui.SemanticColor) agentrail.Place {
@@ -276,7 +277,7 @@ func (m *App) moreAgentsMenu() *ui.ContextMenuState {
 
 // openRailMenu opens the menu of a logo beside it.
 func (m *App) openRailMenu(id string) tea.Cmd {
-	for row := 0; ; row += ui.RailStride {
+	for row := ui.RailStride; ; row += ui.RailStride {
 		agents := m.activity.rail.AgentsAt(row)
 		if len(agents) == 0 {
 			return nil

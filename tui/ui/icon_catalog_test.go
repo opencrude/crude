@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"crude/tui/fileicons"
 	"crude/tui/theme"
 )
 
@@ -69,6 +70,11 @@ func TestSharedIconCatalog(t *testing.T) {
 		if entry.icon != ErrandIcon {
 			forbidden += entry.want
 		}
+	}
+	// The stack of the chats is a logo of two cells in a terminal. A phone's tab
+	// bar and its empty pages draw it as large as the icons beside it.
+	if logo := fileicons.AgentLogo("chat"); !IsLargeIcon(logo) || LargeIcon(logo, LargeIconMark) != chatStackGlyph+LargeIconMark {
+		t.Errorf("the chat icon %q has no large form", logo)
 	}
 	// Check both escaped and pasted glyphs, in strings as well as rune literals.
 	tree := os.DirFS("..")

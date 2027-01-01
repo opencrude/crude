@@ -94,21 +94,24 @@ type shellInspectionRequest struct {
 }
 
 type shellInspection struct {
-	Next        *shellInspectionRequest `json:"next,omitempty"`
-	TreeVisible bool                    `json:"tree_visible"`
-	TreeWidth   int                     `json:"tree_width"`
-	DockOpen    bool                    `json:"dock_open"`
-	DockPanel   string                  `json:"dock_panel"`
-	DockRows    int                     `json:"dock_rows"`
-	ActiveGroup window.GroupID          `json:"active_group"`
-	Groups      []window.GroupID        `json:"groups"`
-	Tabs        []shellTabInspection    `json:"tabs"`
-	TabsOmitted int                     `json:"tabs_omitted,omitempty"`
-	Width       int                     `json:"width"`
-	Height      int                     `json:"height"`
-	Revision    uint64                  `json:"revision"`
-	OpenEpoch   uint64                  `json:"open_epoch"`
-	CoreRestart control.Availability    `json:"core_restart"`
+	Next         *shellInspectionRequest `json:"next,omitempty"`
+	DetailsOpen  bool                    `json:"details_open"`
+	DetailsForm  string                  `json:"details_form,omitempty"`
+	DetailsWidth int                     `json:"details_width,omitempty"`
+	TreeVisible  bool                    `json:"tree_visible"`
+	TreeWidth    int                     `json:"tree_width"`
+	DockOpen     bool                    `json:"dock_open"`
+	DockPanel    string                  `json:"dock_panel"`
+	DockRows     int                     `json:"dock_rows"`
+	ActiveGroup  window.GroupID          `json:"active_group"`
+	Groups       []window.GroupID        `json:"groups"`
+	Tabs         []shellTabInspection    `json:"tabs"`
+	TabsOmitted  int                     `json:"tabs_omitted,omitempty"`
+	Width        int                     `json:"width"`
+	Height       int                     `json:"height"`
+	Revision     uint64                  `json:"revision"`
+	OpenEpoch    uint64                  `json:"open_epoch"`
+	CoreRestart  control.Availability    `json:"core_restart"`
 }
 type shellTabInspection struct {
 	Viewer    string         `json:"viewer,omitempty"`
@@ -124,6 +127,11 @@ type shellTabInspection struct {
 func (m *App) inspectShell() shellInspection {
 	s := shellInspection{Width: m.width, Height: m.height, DockRows: m.terminals.dockHeight, OpenEpoch: m.workspaces.switchGen.Load() + 1}
 	s.CoreRestart = m.coreRestartAvailability()
+	s.DetailsOpen = m.details.open
+	if d := m.details.mount; s.DetailsOpen && d != nil {
+		s.DetailsForm = [...]string{detailsDock: "dock", detailsDrawer: "drawer", detailsPage: "page"}[d.form]
+		s.DetailsWidth = d.screen.Bounds().W
+	}
 	if m.Tree != nil {
 		s.TreeVisible = m.Tree.Visible && (!m.compactShell() || m.sidebarHostVisible())
 		s.TreeWidth = m.Tree.Width

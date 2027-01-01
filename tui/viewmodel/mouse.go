@@ -33,6 +33,9 @@ const (
 )
 
 func (m *App) classifyShellRegion(x, y int, isWheel bool) shellRegion {
+	if m.detailsAt(x, y) {
+		return regionNone
+	}
 	if m.terminals.dockRect.Contains(x, y) {
 		return regionTermDock
 	}
@@ -254,6 +257,16 @@ func (m *App) dispatchMouseClick(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 			defer m.syncRootFocus()
 			return m, m.handleShellPointer(msg)
 		}
+	}
+	if button, ok := m.rootHost.ScreenRect(agentrail.DetailsID); ok && button.Contains(mouse.X, mouse.Y) {
+		defer m.syncRootFocus()
+		return m, m.handleShellPointer(msg)
+	}
+	if m.detailsAt(mouse.X, mouse.Y) {
+		return m, m.handleShellPointer(msg)
+	}
+	if m.detailsFocused() {
+		m.leaveDetails()
 	}
 	previousSession := m.ActiveSession
 	m.activatePaneAt(mouse.X, mouse.Y)
@@ -699,6 +712,9 @@ func (m *App) openPointerMenu(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 	mouse := msg.Mouse()
 	if m.windowManager != nil {
 		if hitWin := m.windowManager.WindowAt(mouse.X, mouse.Y); hitWin != nil {
+			if hitWin == m.details.drawer {
+				return m, m.detailsMouseMenu(mouse)
+			}
 			if id, ok := ui.TerminalIDFromOverlay(ui.OverlayID(hitWin.ID)); ok {
 				m.openTerminalContextMenu(id, mouse)
 				return m, nil
@@ -710,6 +726,9 @@ func (m *App) openPointerMenu(msg tea.MouseClickMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 		}
+	}
+	if m.detailsAt(mouse.X, mouse.Y) {
+		return m, m.detailsMouseMenu(mouse)
 	}
 	if m.errandRect().Contains(mouse.X, mouse.Y) {
 		return m, m.openErrandMenu()

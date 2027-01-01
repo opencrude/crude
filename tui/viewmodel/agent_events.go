@@ -425,14 +425,10 @@ func (m *App) handleAgentResultFeedback(msg agentResultFeedbackMsg) {
 	if msg.generation != 0 && (node.State == nil || node.State.TurnIdentity.Generation != msg.generation) {
 		return // a later turn owns the selected agent now
 	}
-	label := m.agentLabel(node)
-	if label == "" {
-		label = "Main Agent"
-	}
-	severity := statuscenter.SeverityInfo
-	message := label + " completed"
+	label := firstNonempty(m.chatLabel(node), "Chat")
+	severity, message := statuscenter.SeverityInfo, "Finished: "+label
 	if msg.reason != "completed" {
-		severity, message = statuscenter.SeverityError, label+" "+msg.reason
+		severity, message = statuscenter.SeverityError, label+": "+msg.reason
 	}
 	if msg.reason != "completed" || !m.phoneShowsChat(msg.agentID) {
 		// On a phone the notice would cover the answer the person reads.

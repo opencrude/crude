@@ -20,10 +20,10 @@ import (
 
 // One file decides where a menu, a prompt or a dialog opens. The files below
 // place other things: a card at a place in the text, a tooltip, a notice, the
-// Find strip, the drawer of a phone, or a window that a person moved.
+// Find strip, the drawers of a phone and of Details, or a window that a person moved.
 var ownPlacement = []string{
 	"agent_header.go", "command_palette.go", "connection_health.go", "context_menu_feature.go", "control_product.go",
-	"diagnostic_details.go", "drawer.go", "editor_changes.go", "editor_popover.go", "errand_usage.go", "find_replace.go",
+	"details_feature.go", "diagnostic_details.go", "drawer.go", "editor_changes.go", "editor_popover.go", "errand_usage.go", "find_replace.go",
 	"floating_panes.go", "git_lfs.go", "keyboard.go", "lsp_completion.go", "lsp_picker_geometry.go",
 	"lsp_signature_automatic.go", "mouse.go", "plan_hover.go", "settings_field_help.go", "snackbar_feature.go",
 	"tooltip.go", "touch_pick.go", "tree_operations.go", "view.go", "window_placement.go", "workspace_navigation.go",
@@ -88,6 +88,7 @@ func TestWindowsOpenAtTheControlThatAskedForThem(t *testing.T) {
 
 	// A key in a list acts on its row, so the question opens at that row.
 	runAppCommand(t, app, app.Tree.Model.RefreshFromDisk())
+	newMinimizeTestAgent(t, app, "orch-1")
 	for _, view := range []struct {
 		id    activitybar.View
 		focus ui.ComponentID

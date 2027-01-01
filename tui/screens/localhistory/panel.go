@@ -41,6 +41,7 @@ type Panel struct {
 	kept        *ui.Button
 	safetyShown bool
 
+	receiptTarget   localhistory.AgentReceiptQuery
 	receipts        *ui.List
 	receiptsBox     *selectList
 	receiptsBar     *ui.ScrollbarControl
@@ -449,6 +450,7 @@ func (p *Panel) Agent() AgentRef { return p.agent }
 
 // SetAgent selects whose edits the Agent changes tab lists.
 func (p *Panel) SetAgent(agent AgentRef) {
+	p.receiptTarget = localhistory.AgentReceiptQuery{}
 	if agent != p.agent {
 		p.agent = agent
 		p.previewOnly = false
@@ -478,6 +480,9 @@ func (a AgentRef) Query() localhistory.AgentReceiptQuery {
 }
 
 func (a AgentRef) turn() bool { return a.RunID != "" || a.MessageID != "" }
+
+// RevealReceipt chooses an exact recorded edit on the next page of this turn.
+func (p *Panel) RevealReceipt(q localhistory.AgentReceiptQuery) { p.receiptTarget = q }
 
 // SetReceipts adds one page of the agent's receipts. A query with After
 // continues the list; otherwise the list starts again.
@@ -514,6 +519,16 @@ func (p *Panel) SetReceipts(q localhistory.AgentReceiptQuery, page localhistory.
 	}
 	p.receiptsAfter = page.After
 	p.receipts.SetItemsStable(rows)
+	if target := p.receiptTarget; target.Path != "" && q.After == 0 {
+		p.receiptTarget = localhistory.AgentReceiptQuery{}
+		for i, row := range rows {
+			if row.Payload == target {
+				p.receipts.SelectIndex(i)
+				p.previewOnly = !p.wide
+				break
+			}
+		}
+	}
 	if p.agent.turn() && q.After == 0 && !p.wide && len(rows) == 1 && page.After == 0 {
 		p.previewOnly = true
 	}

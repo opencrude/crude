@@ -301,7 +301,7 @@ func (m *App) buildActivityRegionContextMenu(mouse tea.Mouse) *ui.ContextMenuSta
 }
 
 func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMenuState {
-	title := view.Title(view.Label(), m.rootHost.Tokens())
+	title := view.Label()
 	visible := m.Tree != nil && m.Tree.Visible
 	active := m.activity.view == view
 	showLabel := "Show " + view.Label()
@@ -371,7 +371,7 @@ func (m *App) buildActivityRailContextMenu(view activitybar.View) *ui.ContextMen
 
 func (m *App) buildActivitySettingsContextMenu() *ui.ContextMenuState {
 	return &ui.ContextMenuState{
-		Title: activitybar.ViewSettings.Title("Settings", m.rootHost.Tokens()),
+		Title: "Settings",
 		Sections: []ui.ContextMenuSection{{
 			SectionLabel: "Settings",
 			Items: []ui.ContextMenuItem{
@@ -484,13 +484,9 @@ func (m *App) agentItemMenu(item ui.ListItem, hit bool) *ui.ContextMenuState {
 		agentID = strings.TrimPrefix(item.ID, "agent:")
 	}
 	node := m.ws.AgentMgr().Node(agentID)
-	title := activitybar.ViewAgents.Title("Chats", m.rootHost.Tokens())
+	title := "Chats"
 	if node != nil {
-		label := m.agentLabel(node)
-		if label == "" {
-			label = item.Label
-		}
-		title = activitybar.ViewAgents.Title(label, m.rootHost.Tokens())
+		title = firstNonempty(m.chatLabel(node), item.Label)
 	}
 	st := &ui.ContextMenuState{Title: title}
 	if node != nil {
@@ -603,6 +599,7 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 					ui.ContextMenuItem{Label: "Open in window", Mark: m.menuMark(ui.WindowIcon), Action: guard(func() { m.runDetachedAsyncCmd(m.openFileInWindow(path)) })},
 				)),
 			)
+			actions = append(actions, m.detailsItem(detailsPick{file: path}, current))
 			if !viewerFilePath(path) {
 				actions = append(actions, m.treeFileLanguageItem(path, current))
 			}
@@ -799,6 +796,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 
 	st := &ui.ContextMenuState{Title: "Tab"}
 	st.Sections = append(st.Sections, m.paneTabCloseSection(owner))
+	info := m.detailsItem(detailsPick{tab: tab.ID}, func() bool { return owner.valid(m) })
 	files := m.paneFileItems(owner)
 	document := (m.isEditorTabTitle(tab.Title) || isViewerTab(&tab)) && !isAttachmentWindowPath(tab.Resource.ID)
 	// Get tab-specific info.
@@ -807,7 +805,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 		if path == "" {
 			path = m.editorPathFromTabTitle(tab.Title)
 		}
-		items := append(files, ui.ContextMenuItem{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }})
+		items := append(files, info, ui.ContextMenuItem{Label: "Close saved files", Action: func() { m.closePaneTabs(owner, paneCloseSaved) }})
 		var ed *editor.Editor
 		if view := m.editorView(tab.ID); view != nil {
 			ed = view.Editor
@@ -822,7 +820,7 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "File", Items: items})
 	} else if m.isAgentTabTitle(tab.Title) {
 		agentID := m.agentIDFromTabTitle(tab.Title)
-		items := m.agentRunItems(agentID)
+		items := append([]ui.ContextMenuItem{info}, m.agentRunItems(agentID)...)
 		if rename := m.liveRenameItem(agentID); rename.Action != nil {
 			items = append(items, rename)
 		}
@@ -833,6 +831,9 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 		id := tab.Resource.ID
 		if terminal, ok := terminalIDFromPanel(id); ok {
 			if menu := m.terminalContextMenu(terminal); menu != nil {
+				if len(menu.Sections) > 0 {
+					menu.Sections[0].Items = append(menu.Sections[0].Items, info)
+				}
 				st.Sections = append(st.Sections, menu.Sections...)
 			}
 		} else {
@@ -842,6 +843,9 @@ func (m *App) tabContextMenu(tab window.Tab) *ui.ContextMenuState {
 		}
 	}
 	if !document {
+		if isLargeTab(&tab) {
+			files = append(files, info)
+		}
 		st.Sections = append(st.Sections, ui.ContextMenuSection{SectionLabel: "File", Items: files})
 	}
 	st.Sections = append(st.Sections, m.paneAgentSection(group))

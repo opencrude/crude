@@ -27,6 +27,8 @@ type viewMemoryMarks struct {
 	folds              uint64
 	showHidden         int8
 	sidebar            bool
+	detailsOpen        bool
+	detailsWidth       int
 	activity           activitybar.View
 	panes              uint64
 	openFiles          uint64 // also in floating windows
@@ -38,6 +40,7 @@ type viewMemoryMarks struct {
 
 func (m *App) viewMemoryMarks() viewMemoryMarks {
 	marks := viewMemoryMarks{agents: m.AgentView.Revision(), selected: m.AgentView.ActiveID(), shown: m.activeAgentTabID() != "", folds: m.agents.foldRevision, activity: m.activity.view, panes: m.paneMemoryMark()}
+	marks.detailsOpen, marks.detailsWidth = m.details.open, m.details.width
 	marks.openFiles = m.openFilesMark()
 	marks.settings = m.settingsPlacementMark()
 	marks.gitBranchFavorites = m.git.branchFavorites.revision
@@ -71,6 +74,7 @@ func (m *App) installViewMemory(memory viewstate.Memory) {
 	if layout.PanelHeights == nil {
 		layout.PanelHeights = make(map[string]int)
 	}
+	m.details.restore(m, layout.DetailsOpen, layout.DetailsWidth)
 	m.activity.toolLayout = layout
 	m.hub.heights = maps.Clone(layout.PanelHeights)
 	if m.activity.bar != nil {
@@ -202,6 +206,7 @@ func (t *treeFeature) showHidden() bool {
 func (m *App) captureViewMemory() viewstate.Memory {
 	m.captureToolView()
 	layout := m.activity.toolLayout
+	layout.DetailsOpen, layout.DetailsWidth = m.details.open, m.details.width
 	if layout.Rail == nil {
 		layout.Rail = viewstate.DefaultToolLayout().Rail
 	}

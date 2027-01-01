@@ -74,6 +74,16 @@ func TestDragGhostBlockedIntentIsMuted(t *testing.T) {
 	}
 }
 
+// What a release does stays whole while the name can give way.
+func TestDragGhostInlineShowsWholeIntent(t *testing.T) {
+	buf := surface.NewCellBuffer(50, 6)
+	g := DragGhost{Inline: true, Label: "14-Upload-specification-of-the-new-server.txt", Intent: "Open to the left", X: 1, Y: 1}
+	PaintDragGhost(buf, g, NewTokenSet(theme.DefaultDark()))
+	if row := ghostRow(buf, g.Rect(50, 6).Y); !strings.Contains(row, "14-Upload") || !strings.Contains(row, "Open to the left") {
+		t.Fatal(row)
+	}
+}
+
 func TestDragGhostInlineKeepsNameAndShortensIntentFirst(t *testing.T) {
 	tokens := NewTokenSet(theme.DefaultDark())
 	under := cell.NewCell('x', tokens.Color(ColorFg), tokens.Color(ColorBg), 0)
@@ -82,7 +92,7 @@ func TestDragGhostInlineKeepsNameAndShortensIntentFirst(t *testing.T) {
 	g := DragGhost{Inline: true, Label: "notes.txt", Intent: "Move to " + strings.Repeat("deep/", 15) + "target", X: 1, Y: 1}
 	r := g.Rect(80, 8)
 	PaintDragGhost(buf, g, tokens)
-	if r.H != 1 || r.W != 48 || !strings.Contains(ghostRow(buf, r.Y), "notes.txt  Move to ") || !strings.Contains(ghostRow(buf, r.Y), "…") || !strings.Contains(ghostRow(buf, r.Y), "target") {
+	if r.H != 1 || r.W != dragGhostInlineWidth || !strings.Contains(ghostRow(buf, r.Y), "notes.txt  Move to ") || !strings.Contains(ghostRow(buf, r.Y), "…") || !strings.Contains(ghostRow(buf, r.Y), "target") {
 		t.Fatal(ghostRow(buf, r.Y))
 	}
 	if buf.Get(r.X+13, r.Y).FG != tokens.Color(ColorMuted) || buf.Get(r.X, r.Y).Char == '▌' {

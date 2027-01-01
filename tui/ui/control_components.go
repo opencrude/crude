@@ -79,6 +79,11 @@ func (l *List) controlItemAt(i int) controlItem {
 }
 func (l *List) controlActivateAction() string { return l.activate }
 
+// A wrapper opts in only when it exposes the native list's row identities,
+// names and actions unchanged. Embedding a VirtualList alone is not consent
+// to publish its rows (for example, private answer choices).
+type virtualControlCollection interface{ ControlVirtualList() *VirtualList }
+
 func controlItemCount(c Component) int {
 	switch c := c.(type) {
 	case nativeControlCollection:
@@ -91,6 +96,8 @@ func controlItemCount(c Component) int {
 		return c.count()
 	case *Tabs:
 		return len(c.items)
+	case virtualControlCollection:
+		return len(c.ControlVirtualList().items)
 	case *VirtualList:
 		return len(c.items)
 	case *FormField:
@@ -135,8 +142,11 @@ func controlItemAt(c Component, i int) controlItem {
 		out.ID = it.ID
 		out.Name = it.Label
 		out.Selected = c.active == i
+	case virtualControlCollection:
+		return controlItemAt(c.ControlVirtualList(), i)
 	case *VirtualList:
 		it := c.items[i]
+		out.Enabled = !it.Disabled
 		out.ID = it.ID
 		out.Name = it.Label
 		out.Height = max(1, it.Height)

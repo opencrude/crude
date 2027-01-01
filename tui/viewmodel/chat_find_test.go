@@ -142,7 +142,7 @@ func TestChatFindUsesTheEditorFindStrip(t *testing.T) {
 	if chat := app.chat.rect; x != chat.X || w != chat.W || y+h != chat.Y {
 		t.Fatalf("the strip at %d,%d with %dx%d stands apart from the chat at %+v", x, y, w, h, chat)
 	}
-	if title := ui.FindReplaceFrameTitle(cw); title != "Main Agent" {
+	if title := ui.FindReplaceFrameTitle(cw); title != newChatTitle {
 		t.Fatalf("title %q must name the searched surface, as a buffer name does", title)
 	}
 }

@@ -493,10 +493,10 @@ func (m *App) openAutoReviewSetup(state *agentPromptState) {
 	}
 }
 
-// promptOwnerLabel names the asking agent in the request window title. It is
-// the agent's display name only: the internal agent ID is not user text.
+// promptOwnerLabel names the chat that asks, as the list of chats does, or the
+// subagent in it. The internal agent ID is not user text.
 func (m *App) promptOwnerLabel(agentID string) string {
-	if label := m.agentLabel(m.ws.AgentMgr().Node(agentID)); label != "" {
+	if label := m.chatLabel(m.ws.AgentMgr().Node(agentID)); label != "" {
 		return label
 	}
 	return "Agent"

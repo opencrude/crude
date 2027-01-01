@@ -44,7 +44,7 @@ func TestErrandRailFollowsLiveFont(t *testing.T) {
 		for _, tc := range []struct {
 			nerd          bool
 			idle, working string
-		}{{false, "✦", "✧"}, {true, "\uf043", "\U000f0e0a"}, {false, "✦", "✧"}} {
+		}{{false, "E", "e"}, {true, "\uf043", "\U000f0e0a"}, {false, "E", "e"}} {
 			app.Theme.Tree.Config.UseNerdFont = &tc.nerd
 			app.rootHost.SetTheme(app.Theme)
 			for _, active := range []bool{false, true, false} {
@@ -64,7 +64,7 @@ func TestErrandRailFollowsLiveFont(t *testing.T) {
 				}
 			}
 			menu := app.buildActivitySettingsContextMenu()
-			if (tc.nerd && !strings.HasPrefix(menu.Title, activitybar.SettingsIcon(true)+" ")) || (!tc.nerd && menu.Title != "Settings") {
+			if menu.Title != "Settings" {
 				t.Fatalf("settings menu title %q", menu.Title)
 			}
 		}

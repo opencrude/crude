@@ -1784,7 +1784,7 @@ class App {
 
   // scanHint is how a person gets the code of the computer.
   scanHint() {
-    return 'On your computer, open Remotes in Crude and choose Pair a device. ' +
+    return 'On your computer, open Remote in Crude and choose Use my phone. ' +
       (thisDevice() === 'browser' ? 'Then open the link here.' : `Then scan the code with this ${thisDevice()}.`);
   }
 

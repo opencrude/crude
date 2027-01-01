@@ -242,7 +242,7 @@ func TestPreviousAgentMenu(t *testing.T) {
 		}
 	}
 	got := strings.Join(labels, ",")
-	if got != "Open chat,Rename chat…,Delete chat…,Copy title,Copy agent name,Copy first prompt,New chat,New incognito chat,New chat with,Show all chats,Select,Select all" || open == nil || !clearAvailable {
+	if got != "Open chat,Rename chat…,Delete chat…,Copy title,Copy agent name,Copy first prompt,Details,New chat,New incognito chat,New chat with,Show all chats,Select,Select all" || open == nil || !clearAvailable {
 		t.Fatalf("menu=%s open=%v clear=%v", got, open != nil, clearAvailable)
 	}
 	answers := make(chan tea.Msg, 8)

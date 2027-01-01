@@ -94,6 +94,12 @@ type Info struct {
 	Alive        bool
 	ExitCode     int
 	ExitErr      string
+	// Command is the launch program, never its arguments, environment or OSC title.
+	Command string
+	// Shell identifies a launch through the configured terminal shell.
+	Shell bool
+	// Zero times mean that the process boundary was not observed.
+	StartedAt, EndedAt time.Time
 }
 
 // DisplayName is independent of application-supplied OSC window titles.
@@ -226,14 +232,15 @@ type terminalSession struct {
 	alive     bool
 	// interactive marks the configured login shell; any other command is
 	// itself the program the terminal runs.
-	interactive bool
-	program     string
-	exitCode    int
-	exitErr     string
-	io          terminalIO
-	writer      *ptyWriter
-	outputSink  Sink
-	readDone    chan struct{}
+	interactive        bool
+	program            string
+	startedAt, endedAt time.Time
+	exitCode           int
+	exitErr            string
+	io                 terminalIO
+	writer             *ptyWriter
+	outputSink         Sink
+	readDone           chan struct{}
 }
 
 // ptyWriter serializes PTY stdin on a dedicated goroutine so the UI
@@ -624,6 +631,7 @@ func (m *Manager) createPrepared(ctx context.Context, opts CreateOptions, prepar
 		alive:       true,
 		interactive: interactive,
 		program:     filepath.Base(command),
+		startedAt:   time.Now().UTC(),
 		io:          io,
 		writer:      newPtyWriter(io),
 		readDone:    make(chan struct{}),
@@ -849,6 +857,7 @@ func (m *Manager) readLoop(s *terminalSession) {
 
 func (m *Manager) waitLoop(s *terminalSession) {
 	code, err := s.io.Wait()
+	endedAt := time.Now().UTC()
 	// Retain the exited view, not a live input worker or its queued bytes.
 	s.writer.stop()
 	// Never publish exit ahead of the reader's final accepted bytes. Close does
@@ -862,6 +871,7 @@ func (m *Manager) waitLoop(s *terminalSession) {
 	if existing := m.items[s.id]; existing == s {
 		state := processExitState(s.io, code, err)
 		existing.alive = false
+		existing.endedAt = endedAt
 		existing.state = state
 		existing.exitCode = code
 		existing.exitErr = errStr
@@ -922,5 +932,9 @@ func (s *terminalSession) info() Info {
 		Alive:        s.alive,
 		ExitCode:     s.exitCode,
 		ExitErr:      s.exitErr,
+		Shell:        s.interactive,
+		Command:      s.program,
+		StartedAt:    s.startedAt,
+		EndedAt:      s.endedAt,
 	}
 }

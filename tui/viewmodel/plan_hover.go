@@ -14,6 +14,7 @@ import (
 // never the focused-agent alias. It borrows the plan owner's immutable snapshot.
 type planHoverState struct {
 	owner  *shellchat.Screen
+	agent  string // explicit Details selection, independent of a mounted activity band
 	plan   *activity.Plan
 	body   *planpopover.Screen
 	widget *ui.WindowFrameWidget
@@ -56,6 +57,9 @@ func (m *App) routePlanHoverMotion(msg tea.MouseMotionMsg) bool {
 	if m.readerCoveredByMenu(ui.OverlayPlanHover) {
 		return false
 	}
+	if h := m.plans.hover; h != nil && h.agent != "" {
+		return false
+	} // the window manager owns explicit readers
 	if h := m.plans.hover; h != nil && h.widget.Host().HasPointerCapture() {
 		if fw := m.overlayHost.Window(ui.OverlayPlanHover); fw != nil && m.windowManager.TopWindow() == fw {
 			m.forwardEventToWindowContent(fw, msg)
@@ -95,14 +99,24 @@ func (m *App) routePlanHoverMotion(msg tea.MouseMotionMsg) bool {
 		if !anchor.Contains(msg.X, msg.Y) || screen.ActivityPlan() == nil {
 			continue
 		}
-		m.openPlanHover(screen, anchor)
+		m.openPlanReader(screen, "")
 		break
 	}
 	return false
 }
 
-func (m *App) openPlanHover(owner *shellchat.Screen, anchor ui.Rect) {
-	p := owner.ActivityPlan()
+func (m *App) planReaderSource(owner *shellchat.Screen, agent string) (ui.Rect, *activity.Plan) {
+	if agent != "" {
+		if m.activeAgentTabID() != agent || !m.details.open {
+			return ui.Rect{}, nil
+		}
+		return ui.Rect{X: 1, Y: m.height - m.chromeBottomRows(), W: m.width - 2, H: 1}, m.ws.AgentActivity(agent).Plan
+	}
+	return m.planActivityRect(owner), owner.ActivityPlan()
+}
+
+func (m *App) openPlanReader(owner *shellchat.Screen, agent string) {
+	anchor, p := m.planReaderSource(owner, agent)
 	if p == nil || len(p.Steps) == 0 || m.width < 12 || anchor.Y < 4 {
 		return
 	}
@@ -120,9 +134,9 @@ func (m *App) openPlanHover(owner *shellchat.Screen, anchor ui.Rect) {
 	x, y := clampPopupPosition(anchor.X, anchor.Y-size.H, size.W, size.H, m.width, m.height)
 	fw.SetPosition(x, y)
 	policy := ui.PopoverPolicy(true)
-	policy.Passive = true
+	policy.Passive = agent == ""
 	m.overlayHost.Open(ui.OverlayPlanHover, fw, policy, func() { m.plans.hover = nil })
-	m.plans.hover = &planHoverState{owner: owner, plan: p, body: body, widget: widget, anchor: anchor, width: m.width, height: m.height}
+	m.plans.hover = &planHoverState{owner: owner, agent: agent, plan: p, body: body, widget: widget, anchor: anchor, width: m.width, height: m.height}
 }
 
 // syncPlanHover refreshes only the already-open read-only projection. Hidden
@@ -132,8 +146,7 @@ func (m *App) syncPlanHover() {
 	if h == nil {
 		return
 	}
-	anchor := m.planActivityRect(h.owner)
-	p := h.owner.ActivityPlan()
+	anchor, p := m.planReaderSource(h.owner, h.agent)
 	fw := m.overlayHost.Window(ui.OverlayPlanHover)
 	if fw == nil || anchor.Empty() || p == nil || len(p.Steps) == 0 ||
 		(m.windowManager.TopWindow() != fw && !m.readerCoveredByMenu(ui.OverlayPlanHover)) || m.width < 12 || anchor.Y < 4 {

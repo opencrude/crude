@@ -110,7 +110,11 @@ func (m *App) sidebarItemMenu(item ui.ListItem) *ui.ContextMenuState {
 		}
 		return m.workspaceSelectionMenu(entries, selection)
 	case activityAgents:
-		return m.resourceRowMenu(m.activity.list, item, m.agentItemMenu(item, true), m.sidebarFence())
+		menu, valid := m.agentItemMenu(item, true), m.sidebarFence()
+		if choice, ok := m.chatDetailsItem(item, valid); ok && menu != nil && len(menu.Sections) > 0 {
+			menu.Sections[0].Items = append(menu.Sections[0].Items, choice)
+		}
+		return m.resourceRowMenu(m.activity.list, item, menu, valid)
 	case activityRemotes:
 		return m.resourceRowMenu(m.activity.list, item, m.remoteItemMenu(item), m.sidebarFence())
 	}

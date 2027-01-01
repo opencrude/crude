@@ -648,6 +648,15 @@ var defaultActions = []*ActionDef{
 
 	// ─── View ────────────────────────────────────────────────────────
 	{
+		ID: "view.details", Label: "Details Panel", Icon: DetailsIcon, Category: "View",
+		Bindings: []KeyBinding{
+			{Key: "ctrl+alt+i"}, {Key: "ctrl+alt+I"},
+			{Mod: tea.ModCtrl | tea.ModAlt, Code: 'i'},
+			{Mod: tea.ModCtrl | tea.ModAlt, Code: 'I'},
+		},
+		HintKey: "Ctrl+Alt+I",
+	},
+	{
 		ID:          "view.toggle.sidebar",
 		Label:       "Toggle Sidebar",
 		Icon:        ActionIcon{Text: "|", Nerd: "\uebf3"},
@@ -727,7 +736,7 @@ var defaultActions = []*ActionDef{
 	{ID: "chat.compact", Label: "Compact Chat View", Icon: ActionIcon{Text: "z", Nerd: "\ueaf5"}, Description: "fold the work of an agent into one line that opens", Category: "View"},
 	{ID: "chat.full", Label: "Full Chat View", Icon: ActionIcon{Text: "Z", Nerd: "\ueb73"}, Description: "show each call of an agent as it runs", Category: "View"},
 	{ID: "settings.accounts", Label: "Manage Accounts", Icon: ActionIcon{Text: "A", Nerd: PersonIcon.Nerd}, Description: "open Accounts in Settings", Category: "App"},
-	{ID: "settings.skills", Label: "Manage Skills", Icon: ActionIcon{Text: "I", Nerd: SkillsIcon.Nerd}, Description: "open Skills in Settings", Category: "App"},
+	{ID: "settings.skills", Label: "Manage Skills", Icon: ActionIcon{Text: "\\", Nerd: SkillsIcon.Nerd}, Description: "open Skills in Settings", Category: "App"},
 	{ID: "settings.mcp", Label: "Manage MCP Servers", Icon: ActionIcon{Text: "C", Nerd: MCPIcon.Nerd}, Description: "open MCP in Settings", Category: "App"},
 	{ID: "capabilities.pick", Label: "Session Skills", Icon: ActionIcon{Text: "K", Nerd: SkillsIcon.Nerd}, Description: "change the skill switches for this session", Category: "Session"},
 	{ID: "capabilities.pick.mcp", Label: "Session MCP Servers", Icon: ActionIcon{Text: "k", Nerd: MCPIcon.Nerd}, Description: "change the MCP switches for this session", Category: "Session"},

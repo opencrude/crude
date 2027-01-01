@@ -130,7 +130,7 @@ func TestEntriesHaveOneShape(t *testing.T) {
 		buf := surface.NewCellBuffer(Width, height)
 		host.Paint(buf)
 		behind := s.tokens.Color(ui.ColorBg)
-		want := map[int]rune{height - 1: []rune(ViewSettings.Icon(s.tokens))[0], height - 1 - RowStride: []rune(s.tokens.Glyphs().Errand)[0]}
+		want := map[int]rune{height - 1: []rune(ViewSettings.Icon(s.tokens))[0], height - 1 - RowStride: []rune(s.tokens.ErrandMark(false))[0]}
 		for i, v := range views {
 			want[i*RowStride] = []rune(v.Icon(s.tokens))[0]
 		}

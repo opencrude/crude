@@ -356,7 +356,7 @@ try {
   await page.waitForSelector('#card-actions button', {visible: true});
   const text = () => page.$eval('#card-text', row => row.innerText);
   // A device without a link gets the way to the code first.
-  assert.match(await text(), /Remotes.*Pair a device.*(scan|link)/);
+  assert.match(await text(), /Remote.*Use my phone.*(scan|link)/);
   assert.equal(await page.$eval('#card-identity', row => row.hidden), true);
   assert.equal(await page.$eval('#card-actions button', button => button.innerText), 'Pair without the code');
   assert.equal(sockets.length, 0);

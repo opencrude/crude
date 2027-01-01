@@ -160,7 +160,7 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			}
 			if m.terminalOwnsKeys() {
 				switch match.ID {
-				case "search.file.open", "palette.open", "terminal.new", "terminal.toggle", "terminal.picker", "workspace.panel.hide":
+				case detailsCommand, "search.file.open", "palette.open", "terminal.new", "terminal.toggle", "terminal.picker", "workspace.panel.hide":
 				default:
 					match = nil
 				}
@@ -223,6 +223,10 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 					return m, nil
 				case "app.quit":
 					return m.handleQuit()
+				case detailsCommand:
+					if fw := m.focusedPopup(); fw == nil || fw == m.details.drawer {
+						return m, m.toggleDetails(true)
+					}
 				case "view.toggle.sidebar":
 					m.ToggleSidebar()
 					return m, nil
@@ -262,6 +266,9 @@ func (m *App) routeKeyPress(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		return m, result.Cmd
 	}
 
+	if cmd, ok := m.detailsKey(msg); ok {
+		return m, cmd
+	}
 	// Copy only from the focused reader or the one holding the pointer.
 	// Selection elsewhere must not replace the editor or composer command.
 	if selection := m.activeTranscriptSelection(); selection != nil {
@@ -1131,6 +1138,8 @@ func (m *App) dispatchPasteMsg(msg tea.PasteMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch m.focusTarget() {
+	case FocusDetails:
+		return m, nil // Never paste into the composer behind the read-only column.
 	case FocusEditor:
 		if m.markdownPreviewOwnsKeys() || m.notebookOwnsKeys() {
 			return m, nil // the rendered document is read-only; a notebook owns its keys
@@ -1410,11 +1419,7 @@ const outlinePopupID = "outline-popup"
 
 type outlineRow = OutlineRow
 
-func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
-	if m.windowManager == nil {
-		return
-	}
-
+func flattenOutline(syms []insight.LSPSymbol) []outlineRow {
 	// Flatten the symbol tree (preserving depth for indentation).
 	var flat []outlineRow
 	var walk func(syms []insight.LSPSymbol, depth int)
@@ -1425,6 +1430,16 @@ func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
 		}
 	}
 	walk(syms, 0)
+
+	return flat
+}
+
+func (m *App) showOutlinePopup(syms []insight.LSPSymbol) {
+	if m.windowManager == nil {
+		return
+	}
+
+	flat := flattenOutline(syms)
 
 	listItems := make([]ui.ListItem, 0, len(flat))
 	for i, r := range flat {
@@ -1593,7 +1608,10 @@ func (m *App) jumpToOutline(idx int) {
 	if idx < 0 || idx >= len(m.lsp.popup.OutlineRows) {
 		return
 	}
-	sym := m.lsp.popup.OutlineRows[idx].Sym
+	m.jumpToSymbol(m.lsp.popup.OutlineRows[idx].Sym)
+}
+
+func (m *App) jumpToSymbol(sym insight.LSPSymbol) {
 	if err := m.EditorState.Editor.SetLSPCursorPosition(sym.Line, sym.Col); err != nil {
 		m.Feedback.NotifyFailure("Could not go to the symbol", err)
 	}

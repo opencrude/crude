@@ -864,8 +864,10 @@ Searching within a document still follows source order.
   `├╴`, the last child `╰╴`. ASCII themes use a vertical stroke or backtick,
   followed by a hyphen. The picker starts guides at the second level and
   phones omit them. Normal-width trees keep absolute columns while scrolling.
-  A narrow tree can omit shared ancestors shown in the path. Deeper trees
-  omit the outer rails first to retain eight cells for the name. A click
+  A narrow tree can omit shared ancestors shown in the path. Where the
+  deepest rows have no room for two columns a level and eight cells for the
+  name, every level has one column and the name keeps four, so that a child
+  still stands under its folder. Deeper trees omit the outer rails. A click
   on **…** opens the hidden folders, shallowest first. Eight or more folders
   get **Find a folder**, which also matches the relative path.
   The vertical guide continues through all descendants of an ancestor that

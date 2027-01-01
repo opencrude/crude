@@ -36,6 +36,7 @@ const (
 	FocusInput
 	FocusFloatingWindow
 	FocusLauncher
+	FocusDetails
 )
 
 // focusTarget resolves which region owns keyboard input.
@@ -71,6 +72,9 @@ func (m *App) focusTarget() FocusTarget {
 	top := FocusNone
 	if m.FocusStack != nil {
 		top = m.FocusStack.Top()
+	}
+	if top == FocusDetails && m.details.open {
+		return FocusDetails
 	}
 	if top == FocusTree && m.sidebarHostVisible() {
 		return FocusTree

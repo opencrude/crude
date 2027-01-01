@@ -56,6 +56,11 @@ goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 There is no `/sessions`. Search **Chats** or use **Previous Chats**
 (Ctrl+Alt+S) for earlier conversations. See [Chats](interaction-matrix.md#chats).
 
+**Details Panel** (`view.details`, Ctrl+Alt+I) opens and focuses the
+[Details panel](main-view-panes.md#details-panel). If the panel is open but
+unfocused, the command focuses it. Repeat the command with focus inside to
+close it. The shortcut also works in a terminal tab.
+
 ## Shell access (`/elevate`)
 
 Request administrator or root access for the selected agent. The person

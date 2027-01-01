@@ -361,7 +361,7 @@ func (m *App) agentTooltip(agentID string) string {
 	if node == nil {
 		return ""
 	}
-	lines := []string{m.agentLabel(node)}
+	lines := []string{m.chatLabel(node)}
 	if node.IsOrchestrator() && m.isErrandAgent(agentID) {
 		lines = append(lines, "Works in the background and asks with a prompt")
 	}

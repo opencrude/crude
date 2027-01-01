@@ -39,9 +39,10 @@ type subPaneProjection struct {
 
 	source *transcript.Conversation
 	// initial owns a detached build while a dense, new transcript projects.
-	initial *initialChatProjection
-	history earlierChatProjection
-	review  *turnReviewRead
+	initial        *initialChatProjection
+	history        earlierChatProjection
+	review         *turnReviewRead
+	finishedReview *turnReviewRead // last settled summary, also during the next turn
 	// A local thought renderer is a filtered projection of a canonical agent
 	// conversation; generic embedded sync must not replace it with all messages.
 	localThinking bool

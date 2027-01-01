@@ -110,6 +110,7 @@ type Document struct {
 	tokens       *ui.TokenSet
 	ink          diffview.SyntaxInk
 	files        []File
+	fileRevision uint64
 	rows         rowIndex
 	headerRows   []int // file index → row of its header
 	hunkRows     []int // the first row of every hunk on show
@@ -227,6 +228,9 @@ func (document *Document) SetEmptyText(text string) { document.empty = text }
 // Files returns the prepared files in display order.
 func (document *Document) Files() []File { return document.files }
 
+// FileRevision changes with the retained comparison set, not scrolling or folding.
+func (document *Document) FileRevision() uint64 { return document.fileRevision }
+
 // SetFiles installs a new prepared set. Collapse/expand state and the reading
 // position survive when the same file is still present.
 func (document *Document) SetFiles(files []File) {
@@ -241,6 +245,7 @@ func (document *Document) SetFiles(files []File) {
 		}
 		return
 	}
+	document.fileRevision++
 	anchorKey, anchorDelta := "", 0
 	if current := document.currentFileIndex(); current >= 0 {
 		anchorKey = document.files[current].Key

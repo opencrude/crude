@@ -283,7 +283,7 @@ func TestRemotesWithoutManagerShowsNextStep(t *testing.T) {
 			lines = append(lines, string([]rune(rowText(app, y))[r.X:r.X+r.W]))
 		}
 		text := strings.Join(strings.Fields(strings.Join(lines, " ")), " ")
-		if !strings.Contains(text, "Open the Crude app.") {
+		if !strings.Contains(text, "Open Crude on your computer.") {
 			t.Errorf("Remotes at %d: %q", width, text)
 		}
 	}

@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strings"
 
-	"crude/tui/screens/activitybar"
 	"crude/tui/ui"
 )
 
@@ -17,7 +16,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 	name := agentLine(meta.AgentName.String)
 	title := firstNonempty(chatTitle(meta), item.Label)
 	return &ui.ContextMenuState{
-		Title: activitybar.ViewAgents.Title(item.Label, m.rootHost.Tokens()),
+		Title: item.Label,
 		Sections: []ui.ContextMenuSection{
 			{SectionLabel: "Chat", Items: slices.Concat([]ui.ContextMenuItem{
 				{Label: "Open chat", Mark: m.menuMark(m.rootHost.Tokens().ChatIcon()), Action: func() {
@@ -43,7 +42,7 @@ func (m *App) previousAgentMenu(item ui.ListItem) *ui.ContextMenuState {
 
 func (m *App) previousChildMenu(item ui.ListItem, target previousChildTarget) *ui.ContextMenuState {
 	owner, generation := m.ws, m.workspaces.switchGen.Load()
-	return &ui.ContextMenuState{Title: activitybar.ViewAgents.Title(item.Label, m.rootHost.Tokens()), Sections: []ui.ContextMenuSection{
+	return &ui.ContextMenuState{Title: item.Label, Sections: []ui.ContextMenuSection{
 		{SectionLabel: "Agent", Items: []ui.ContextMenuItem{
 			{Label: "Open its chat", Mark: m.menuMark(m.rootHost.Tokens().ChatIcon()), Action: func() {
 				if m.ws == owner && m.workspaces.switchGen.Load() == generation {

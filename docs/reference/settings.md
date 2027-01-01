@@ -886,8 +886,11 @@ both scopes over the real wire and file, opens the page again and goes back.
 field needs no new test; if the sweep cannot find a value that it accepts, add
 one to `sweepText`.
 
-`ui.sidebar_width` applies to every sidebar at once. A bar that the person drags
-keeps its own width until the setting changes again.
+`ui.sidebar_width` applies to the left sidebars. A bar that the person drags
+keeps its own width until the setting changes again. The right
+[Details panel](main-view-panes.md#details-panel) stores its open state and
+width in the client's tool layout, not in application or workspace settings.
+Resetting the tool layout returns its width to 36 columns.
 
 ### Voice
 

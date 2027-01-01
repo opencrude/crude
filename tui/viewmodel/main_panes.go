@@ -213,7 +213,7 @@ func (m *App) mainPaneBounds() ui.Rect {
 	}
 	top := m.shellTopRow() + m.phoneFindRows()
 	return ui.Rect{
-		X: left, Y: top, W: max(0, m.width-frame.Right-m.frameGap()-left),
+		X: left, Y: top, W: max(0, m.width-frame.Right-m.frameGap()-left-m.detailsSpace(left)),
 		H: max(0, m.height-m.chromeBottomRows()-m.termDockHeightClamped()-top),
 	}
 }

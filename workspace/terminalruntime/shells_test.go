@@ -1,6 +1,7 @@
 package terminalruntime
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -25,6 +26,9 @@ func TestTerminalSettingsStartConfiguredShellAndEnvironment(t *testing.T) {
 	info, err := service.Create(CreateOptions{Cols: 60, Rows: 6})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !info.Shell || info.Command != filepath.Base(settings.Command) || info.StartedAt.IsZero() || !info.EndedAt.IsZero() {
+		t.Fatalf("wrong shell launch facts: %+v", info)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {

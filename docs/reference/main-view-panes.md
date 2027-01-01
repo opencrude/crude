@@ -535,6 +535,48 @@ store field values or detail search text as layout data. Preferences apply as
 you edit; closing asks for confirmation only if the page has an unfinished
 item editor. Session Settings retains its own session deck and lifecycle.
 
+## Details panel
+
+**Details** follows the selected tab in this window. Open it from the first
+button on the right rail, the header on narrower desktops, **Menu → Details**
+on a phone, or **Details Panel** (Ctrl+Alt+I) in the palette. The **Details**
+command on a chat, file or terminal tab shows that tab without selecting it.
+The menu of one row in Chats or one file in Files can also show a preview
+without opening the chat or file. Checking several rows does not choose a
+preview. Selecting another tab returns the panel to that tab.
+
+- A live chat shows its agent and connection, context, task, recorded changes,
+  agents, jobs, usage and dates as available. **All usage** opens the Workspace
+  report. A saved chat uses registry facts without loading its transcript.
+- An open editor shows file facts, Problems, Git and the outline when available.
+  **Encoding** and **Indentation** use the editor menus. **Line ends** reports
+  the first line break; it does not convert the file. A file in Files uses the
+  open view if there is one. Otherwise it shows file metadata. Pictures, PDFs
+  and notebooks use their viewer facts, including dimensions or page count
+  when known.
+- A comparison names its two sides. In a review, open a folder in **Files**
+  to see its changes. Choosing a file goes to that exact comparison. Staged
+  and working changes of the same path remain separate.
+- A terminal shows its folder, program, process, times, exit code and grid as
+  available. **Shell** identifies an interactive shell. **Command** shows the
+  program name without arguments. A folder in the project opens in Files.
+- Without a supported tab, the panel shows the workspace and links to its
+  settings. It is separate from the chat report in **Workspace → Chats**.
+
+At 110 columns or more the panel docks if the main area can keep at least
+60 columns. Drag the divider to set a width of 28–64 columns (default 36).
+Otherwise the drawer covers part of the window without blocking clicks
+outside it. A phone shows the same list as a page with **Back**. Esc returns
+focus from the docked panel without closing it; it closes a drawer or page.
+Use arrows and Enter or Space for actions. The row menu offers **Copy value**
+and **Copy all details**.
+
+The shell takes the initial facts from memory on a tab change. It checks the
+same subject at most twice a second and retains the list when the facts match.
+Switching or closing cancels pending reads. Late replies cannot replace the
+current facts. The closed panel schedules no refreshes. The client's
+[view memory](#client-view-memory) stores visibility and width, not previews.
+
 ## Composition and focus
 
 The root shell mounts `mainPaneLayout` under its one `ui.Host` and paints into

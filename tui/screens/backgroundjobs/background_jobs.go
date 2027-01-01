@@ -137,6 +137,31 @@ func (s *Screen) ReplaceSession(session string, jobs []Job, now time.Time) bool 
 	return true
 }
 
+// Running returns the live commands of a chat in their Jobs order.
+func (s *Screen) Running(session, agent string) []Job {
+	var result []Job
+	if s.running == 0 {
+		return nil
+	}
+	for _, job := range s.rows {
+		if job.SessionID == session && job.OwnerID == agent && job.Status == "running" {
+			result = append(result, job)
+		}
+	}
+	return result
+}
+
+// Reveal puts the page with this command on screen. Never follow a reused handle.
+func (s *Screen) Reveal(job Job) ui.ComponentID {
+	for i, current := range s.rows {
+		if jobKey(current) == jobKey(job) && current.Status == job.Status {
+			s.first = i
+			return s.controlID(controlReveal, current)
+		}
+	}
+	return s.ID()
+}
+
 // ContainsJob validates a delayed action against the actual retained execution.
 func (s *Screen) ContainsJob(job Job) bool {
 	for _, current := range s.rows {

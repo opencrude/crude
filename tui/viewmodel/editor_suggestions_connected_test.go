@@ -292,8 +292,7 @@ func TestConnectedSuggestionCaretMoveCancelsTheRunningRequest(t *testing.T) {
 	j.app.SpinFrame = ui.ActivityBlinkPhaseMillis
 	j.app.paintShellFrame()
 	anchor := j.app.errandRect()
-	glyphs := j.app.rootHost.Tokens().Glyphs()
-	if anchor.Empty() || !strings.Contains(shellBufferRow(j.app, anchor.Y+anchor.H/2), glyphs.ErrandWorking) {
+	if anchor.Empty() || !strings.Contains(shellBufferRow(j.app, anchor.Y+anchor.H/2), j.app.rootHost.Tokens().ErrandMark(true)) {
 		t.Fatal("the rail did not paint the working Errand glyph during the request")
 	}
 	j.key(tea.KeyPressMsg{Code: tea.KeyLeft})
@@ -318,7 +317,7 @@ func TestConnectedSuggestionCaretMoveCancelsTheRunningRequest(t *testing.T) {
 	j.app.SpinFrame = ui.ActivityBlinkPhaseMillis
 	j.app.paintShellFrame()
 	if j.app.errandRect() != anchor ||
-		j.app.activity.bar.NeedsAnimation() || !strings.Contains(shellBufferRow(j.app, anchor.Y+anchor.H/2), glyphs.Errand) {
+		j.app.activity.bar.NeedsAnimation() || !strings.Contains(shellBufferRow(j.app, anchor.Y+anchor.H/2), j.app.rootHost.Tokens().ErrandMark(false)) {
 		t.Fatal("the same rail control did not return to idle after cancellation")
 	}
 }

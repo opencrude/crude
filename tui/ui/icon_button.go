@@ -154,6 +154,8 @@ var (
 	ReasoningIcon = ActionIcon{Nerd: "\U000f09d1"}
 	// CheckCircleIcon marks a decision or a successful check.
 	CheckCircleIcon = ActionIcon{Nerd: "\uf058"}
+	// DetailsIcon opens the details of the current view.
+	DetailsIcon = ActionIcon{Text: "I", Nerd: "\uf05a"}
 	// WorkspaceIcon opens the workspace panel.
 	WorkspaceIcon = ActionIcon{Nerd: "\uf0b1"}
 	// MessagesIcon identifies messages in a conversation.

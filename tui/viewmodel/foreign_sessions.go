@@ -118,6 +118,10 @@ type earlierAgent struct {
 	entry *sessionimport.Entry
 }
 
+func hasChatHistory(meta *sessiondb.SessionMeta) bool {
+	return meta.TurnCount > 0 || meta.MessageCount > 0 || strings.TrimSpace(meta.FirstPrompt.String) != ""
+}
+
 // earlierAgents lists the agents that are not open, the one used last first.
 func (m *App) earlierAgents() []earlierAgent {
 	m.refreshWorkspaceSessions(false)
@@ -135,7 +139,7 @@ func (m *App) earlierAgents() []earlierAgent {
 	foreign := len(list)
 	for i := range saved {
 		meta := &saved[i]
-		if open[meta.ID] == nil && (meta.TurnCount > 0 || meta.MessageCount > 0 || strings.TrimSpace(meta.FirstPrompt.String) != "") {
+		if open[meta.ID] == nil && hasChatHistory(meta) {
 			list = append(list, earlierAgent{meta: meta})
 		}
 	}

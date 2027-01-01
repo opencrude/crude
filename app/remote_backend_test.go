@@ -226,7 +226,7 @@ func TestRemoteBackendPairingThatStopsSavesNothing(t *testing.T) {
 			t.Fatal(err)
 		}
 		remoteWaitRequests(t, h, 1)
-		if _, err := pairing.Finish(t.Context(), false); !strings.Contains(userText(err), "did not match") {
+		if _, err := pairing.Finish(t.Context(), false); !strings.Contains(userText(err), "not the same") {
 			t.Fatalf("mismatch: %v", err)
 		}
 		if _, err := pairing.Finish(t.Context(), true); err == nil {
@@ -282,7 +282,7 @@ func TestRemoteBackendPairingThatStopsSavesNothing(t *testing.T) {
 		remoteOwnerAnswers(t, h, true)
 		wrong := draft
 		wrong.Pin = strings.Repeat("a", len(h.access.Fingerprint()))
-		if _, err := m.Pair(t.Context(), wrong); !strings.Contains(userText(err), "intercepting") {
+		if _, err := m.Pair(t.Context(), wrong); !strings.Contains(userText(err), "between the two computers") {
 			t.Fatalf("wrong pin: %v", err)
 		}
 		h.access.ClosePairing()

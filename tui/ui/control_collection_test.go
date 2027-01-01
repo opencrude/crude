@@ -290,3 +290,43 @@ func TestEmbeddedListControlKeepsNativeActivationIdentity(t *testing.T) {
 		}
 	}
 }
+
+// A thin wrapper can opt in to row inventory. Private wrappers must not start
+// publishing their answers simply because they embed the same list type.
+type sharedVirtualRows struct{ *ui.VirtualList }
+
+func (l *sharedVirtualRows) ControlVirtualList() *ui.VirtualList { return l.VirtualList }
+
+func TestWrappedVirtualListControlInventory(t *testing.T) {
+	list := ui.NewVirtualList("rows", ui.NewTokenSet(theme.DefaultDark()))
+	list.SetActivateAction("row.open")
+	list.SetItems([]ui.VirtItem{{ID: "first", Label: "First", Height: 3}, {ID: "fact", Label: "Fact", Disabled: true, Height: 1}, {ID: "last", Label: "Last", Height: 2}})
+	type privateRows struct{ *ui.VirtualList }
+	h := ui.NewHost(theme.DefaultDark(), &privateRows{list})
+	h.Resize(40, 2)
+	target := control.Target{WorkspaceID: "workspace"}
+	page, err := h.InspectControls(target, control.PageRequest{Limit: 8})
+	if err != nil || len(page.Nodes) != 1 {
+		t.Fatalf("private rows published: %+v %v", page, err)
+	}
+	h.SetRoot(&sharedVirtualRows{list})
+	page, err = h.InspectControls(target, control.PageRequest{Limit: 8})
+	if err != nil || len(page.Nodes) != 4 || page.Nodes[2].State.Enabled || page.Nodes[3].ID != "rows/item/last" {
+		t.Fatalf("native rows missing or disabled state lost: %+v %v", page, err)
+	}
+	parent := page.Nodes[0]
+	bad := ui.ControlOperation{Verb: "activate", ItemID: "fact"}
+	_, err = h.DescribeControl(list.ID(), bad)
+	requireCollectionFault(t, err, control.Unavailable)
+	_, err = h.Control(list.ID(), parent.OpenEpoch, &parent.Revision, bad)
+	requireCollectionFault(t, err, control.Unavailable)
+	op := ui.ControlOperation{Verb: "activate", ItemID: "last"}
+	d, err := h.DescribeControl(list.ID(), op)
+	if err != nil || d.ID != "row.open" || d.Effect != "" {
+		t.Fatalf("lost native action or granted authority: %+v %v", d, err)
+	}
+	res, err := h.Control(list.ID(), parent.OpenEpoch, &parent.Revision, op)
+	if err != nil || res.Action == nil || res.Action.ID != d.ID || res.Action.Payload.(ui.VirtItem).ID != "last" || list.SelectedIndex() != 2 || list.Scroll().Offset() == 0 {
+		t.Fatalf("offscreen native action: %+v %v", res, err)
+	}
+}

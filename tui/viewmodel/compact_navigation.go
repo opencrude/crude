@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"crude/tui/screens/activitybar"
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/panelchrome"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/screens/shellfooter"
@@ -310,6 +311,15 @@ const (
 
 // activePhoneTab is the tab the person is in now.
 func (m *App) activePhoneTab() phoneTab {
+	if pick := m.details.pick; m.details.open && pick != nil {
+		// The details of a row belong to the list that has the row.
+		switch {
+		case pick.file != "":
+			return phoneTabFiles
+		case pick.node != nil, pick.saved != "", pick.foreign != nil:
+			return phoneTabChats
+		}
+	}
 	switch {
 	case m.gitPanelOpen():
 		return phoneTabChanges
@@ -491,6 +501,9 @@ func (m *App) phoneWorkspaceDestinations() []navDestination {
 			run: func() tea.Cmd {
 				return func() tea.Msg { return shellfooter.ActionMsg{Action: action, TargetID: target} }
 			}})
+		if action == "workspace" {
+			list = append(list, navDestination{id: agentrail.ActionDetails, label: "Details", icon: ui.DetailsIcon.ForFont(m.rootHost.Tokens().NerdFont()), group: navWork, run: func() tea.Cmd { return m.toggleDetails(false) }})
+		}
 	}
 	return list
 }

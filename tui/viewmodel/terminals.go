@@ -83,7 +83,7 @@ func (m *App) terminalOwnsKeys() bool {
 }
 
 func (m *App) mainTerminalOwnsKeys() *shellterm.Screen {
-	if m.focusedPopup() != nil || m.termDockOwnsKeys() || m.focusTarget() == FocusTree || m.focusTarget() == FocusTabBar {
+	if m.focusedPopup() != nil || m.termDockOwnsKeys() || m.detailsFocused() || m.focusTarget() == FocusTree || m.focusTarget() == FocusTabBar {
 		return nil
 	}
 	screen, _ := m.activePanelTabContent().(*shellterm.Screen)

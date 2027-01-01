@@ -128,5 +128,5 @@ func (m *App) sidebarResizeActive() bool {
 	if !ok {
 		return false
 	}
-	return owner == activitylist.DividerID || owner == shelltree.DividerID
+	return owner == detailsDivider || owner == activitylist.DividerID || owner == shelltree.DividerID
 }

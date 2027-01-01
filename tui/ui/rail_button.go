@@ -115,11 +115,22 @@ func (b *RailButton) PaintMeter(buf *surface.CellBuffer, ox, y, percent int) {
 	case percent <= lowMeter:
 		ink = t.Color(ColorWarning)
 	}
-	for i := range meterColumns {
-		part, line := min(1, max(0, float32(percent*meterColumns-i*100)/100)), "▔"
-		if t.CrudeFont() {
+	PaintMeter(buf, ox+b.Bounds().X+b.iconColumn(), y, meterColumns, percent, ink, track, bg, t)
+}
+
+// PaintMeter fills a fraction of a thin track, blending the last partial cell.
+// Below an icon the line is at the top of its row, and beside text it is in the
+// middle, as a progress bar is.
+func PaintMeter(buf *surface.CellBuffer, x, y, width, percent int, ink, track, bg cell.Color, t *TokenSet) {
+	for i := range width {
+		part, line := min(1, max(0, float32(percent*width-i*100)/100)), t.Glyphs().ProgressBar
+		switch {
+		case width != meterColumns:
+		case t.CrudeFont():
 			line = string(fileicons.MeterCell(i))
+		default:
+			line = "▔"
 		}
-		buf.WriteString(ox+b.Bounds().X+b.iconColumn()+i, y, line, track.Blend(ink, part), bg, 0)
+		buf.WriteString(x+i, y, line, track.Blend(ink, part), bg, 0)
 	}
 }

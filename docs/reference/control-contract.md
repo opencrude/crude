@@ -355,6 +355,20 @@ exact `expected_action`; actual effect and human-only metadata are re-resolved
 before execution. The chat Stop and composer submission buttons are human-only. Generic controls or key injection cannot authorize consent,
 permission, secrets or privilege changes.
 
+For the [Details panel](main-view-panes.md#details-panel), `shell.inspect`
+reports `details_open` and, when mounted, `details_form` (`dock`, `drawer` or
+`page`) and `details_width` in cells. It does not return the title or fact
+values. Find the mounted `details/list` in `shell.controls`. Keep the full
+ID, including the floating host prefix for a drawer. For an enabled item,
+use the parent list ID with `operation.verb` set to `activate` and
+`operation.item_id` set to the suffix after `/item/` (for example `folder`).
+Use the exact action, revision and open epoch from `shell.describe_control`.
+Changing the subject invalidates the old list description, even if the new
+tab also has that item. Plain facts are disabled. Navigation is a local
+Write; Access, Account and Compact now require a person through this route.
+An asynchronous destination can return a partial result, not proof that the
+destination finished loading.
+
 Memory, Board and the capabilities modal resolve actions against their
 live owners. Overflow choices carry their actual selected action's effect:
 inspection/refresh/fetch is read, local navigation/curation is write, and an exact

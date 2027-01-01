@@ -710,3 +710,15 @@ func TestProblemMetadataLeavesOneCellAtPanelEdge(t *testing.T) {
 		}
 	}
 }
+
+func TestRevealFileMovesToTheFirstProblem(t *testing.T) {
+	s, h := mount(t, 80, 10, fixture())
+	h.Focus(FilterID)
+	h.Handle(tea.PasteMsg{Content: "unused"})
+	if !s.RevealFile("/w/a/main.go") {
+		t.Fatal("file hidden by search")
+	}
+	if got, ok := s.Selected(); !ok || got.Path != "/w/a/main.go" {
+		t.Fatalf("wrong row: %+v", got)
+	}
+}

@@ -119,15 +119,6 @@ func (v View) Icon(tokens *ui.TokenSet) string {
 	}
 }
 
-// Title adds a view icon only when the font supports it. The plain
-// initial belongs to the bare rail, not a menu with a full label.
-func (v View) Title(label string, tokens *ui.TokenSet) string {
-	if !tokens.NerdFont() {
-		return label
-	}
-	return ui.IconText(v.Icon(tokens), label)
-}
-
 // SettingsIcon is the manage control pinned to the bottom of the rail.
 func SettingsIcon(nerdFont bool) string {
 	if nerdFont {

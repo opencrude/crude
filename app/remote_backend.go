@@ -72,7 +72,7 @@ func (m *remoteBackendManager) connection(ctx context.Context, id string) (remot
 
 // errNeedsPairing is the answer for a connection without a usable device
 // identity, such as one that an older Crude saved for SSH.
-var errNeedsPairing = usertext.InputError("Pair this computer with the host again. On the host, open Remotes and choose Pair a device.")
+var errNeedsPairing = usertext.InputError("Pair the two computers again. On the other one, open Remote and choose Use my phone.")
 
 func (m *remoteBackendManager) dial(c remoteconn.Connection, identity *remotelink.Identity) (remote.Dialer, error) {
 	if err := c.Validate(); err != nil {
@@ -181,7 +181,7 @@ func (m *remoteBackendManager) Pair(ctx context.Context, draft shellport.RemoteC
 	c := draft.Connection
 	c.Fingerprint = ""
 	if c.URL == "" {
-		return nil, usertext.InputError("Paste the pairing link from the host.")
+		return nil, usertext.InputError("Paste the pairing link of the other computer.")
 	}
 	if err := c.Validate(); err != nil {
 		return nil, err
@@ -204,7 +204,7 @@ func (m *remoteBackendManager) Pair(ctx context.Context, draft shellport.RemoteC
 		return nil, shellport.ErrRemoteIdentityStorage
 	}
 	if err != nil {
-		return nil, usertext.InputError("Crude could not save the device identity. Nothing was sent to the host.")
+		return nil, usertext.InputError("Crude could not save the identity of this device. Nothing was sent to the other computer.")
 	}
 	pairCtx, cancel := context.WithTimeout(context.Background(), remotePairingTime)
 	p := &remotePairing{manager: m, connection: c, nameByAddress: draft.NameByAddress, identity: identity, notice: notice, secrets: secrets, cancel: cancel,
@@ -338,7 +338,7 @@ func (p *remotePairing) Finish(ctx context.Context, match bool) (status shellpor
 		return shellport.RemoteStatus{}, ctx.Err()
 	}
 	if !match {
-		return shellport.RemoteStatus{}, usertext.InputError("Pairing stopped because the emoji did not match. Nothing was saved.")
+		return shellport.RemoteStatus{}, usertext.InputError("Pairing stopped because the pictures were not the same. Nothing was saved.")
 	}
 	if r.err != nil {
 		return shellport.RemoteStatus{}, remotePairingError(r.err)
@@ -352,7 +352,7 @@ func (p *remotePairing) Finish(ctx context.Context, match bool) (status shellpor
 	status, err = remoteProbe(ctx, dial)
 	status.Notice = p.notice
 	if err != nil {
-		return status, usertext.InputError("The host admitted this computer, but the test connection failed. Remove the device on the host and pair again.")
+		return status, usertext.InputError("The other computer accepted this one, but the test connection failed. Remove this device there, then pair again.")
 	}
 	if p.nameByAddress {
 		if snapshot, err := p.manager.store.Snapshot(ctx); err == nil {
@@ -377,21 +377,21 @@ func remotePairingError(err error) error {
 	var unverified *tls.CertificateVerificationError
 	switch {
 	case errors.As(err, &unverified):
-		return usertext.InputError("Crude could not verify the certificate. Check the host and paste its full pairing link.")
+		return usertext.InputError("Crude could not verify the other computer. Copy its full pairing link and paste it here.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingClosed:
-		return usertext.InputError("The host is not pairing now. On the host, open Remotes and choose Pair a device, then try again.")
+		return usertext.InputError("The other computer is not pairing now. There, open Remote and choose Use my phone. Then try again.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingRefused:
-		return usertext.InputError("The host owner refused this computer. Nothing was saved.")
+		return usertext.InputError("The owner of the other computer refused. Nothing was saved.")
 	case errors.As(err, &refused):
-		return usertext.InputError("The host refused the pairing: " + refused.Message)
+		return usertext.InputError("The other computer refused the pairing: " + refused.Message)
 	case errors.Is(err, remotelink.ErrCoreIdentity):
-		return usertext.InputError("The host's identity does not match the pairing link. Someone may be intercepting the connection; do not continue.")
+		return usertext.InputError("The identity of the other computer does not match the pairing link. Someone can be between the two computers. Do not continue.")
 	case errors.Is(err, remotelink.ErrPairingMismatch):
-		return usertext.InputError("Pairing stopped because the emoji did not match. Nothing was saved.")
+		return usertext.InputError("Pairing stopped because the pictures were not the same. Nothing was saved.")
 	case errors.Is(err, context.DeadlineExceeded):
-		return usertext.InputError("The pairing took too long. Open Pair a device on the host and try again.")
+		return usertext.InputError("The pairing took too long. On the other computer, choose Use my phone again, and use the new link.")
 	case err != nil:
-		return fmt.Errorf("could not reach the host: %w", err)
+		return fmt.Errorf("could not reach the other computer: %w", err)
 	}
 	return nil
 }

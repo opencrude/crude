@@ -105,6 +105,8 @@ type ToolViewState struct {
 
 // ToolLayout is this client's rail order, sidebar views and panel heights.
 type ToolLayout struct {
+	DetailsOpen  bool                     `json:"details_open,omitempty"`
+	DetailsWidth int                      `json:"details_width,omitempty"`
 	Rail         []string                 `json:"rail"`
 	Views        map[string]ToolViewState `json:"views,omitempty"`
 	PanelHeights map[string]int           `json:"panel_heights,omitempty"`
@@ -134,6 +136,9 @@ func removeRetiredCapabilityViews(memory *Memory) bool {
 
 // validToolLayout rejects a record no current shell could have written.
 func validToolLayout(layout ToolLayout) bool {
+	if layout.DetailsWidth != 0 && (layout.DetailsWidth < 28 || layout.DetailsWidth > 64) {
+		return false
+	}
 	known := DefaultToolLayout().Rail
 	seen := make(map[string]bool)
 	for _, id := range layout.Rail {

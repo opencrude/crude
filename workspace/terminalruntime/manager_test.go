@@ -31,6 +31,9 @@ func TestTerminalManagerCreateWriteClose(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
+	if info.Shell || info.Command != filepath.Base(cmd) || info.StartedAt.IsZero() || !info.EndedAt.IsZero() {
+		t.Fatalf("wrong launch facts: %+v", info)
+	}
 	if info.ID == "" || !info.Alive {
 		t.Fatalf("info=%+v", info)
 	}
@@ -79,6 +82,18 @@ func TestExitedTerminalRetainsOutputButRejectsInput(t *testing.T) {
 	items := mgr.List()
 	if len(items) != 1 || items[0].Alive {
 		t.Fatalf("exited view missing: %+v", items)
+	}
+	info := items[0]
+	if info.Command != filepath.Base(cmd) || info.Shell || info.StartedAt.IsZero() || info.EndedAt.Before(info.StartedAt) {
+		t.Fatalf("wrong retained launch facts: %+v", info)
+	}
+	encoded, err := info.MarshalMsg(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var copy Info
+	if rest, err := copy.UnmarshalMsg(encoded); err != nil || len(rest) != 0 || copy.Command != info.Command || copy.Shell != info.Shell || !copy.StartedAt.Equal(info.StartedAt) || !copy.EndedAt.Equal(info.EndedAt) {
+		t.Fatalf("launch facts lost in transit: %+v (%v)", copy, err)
 	}
 	if err := mgr.Write(items[0].ID, []byte("input")); !errors.Is(err, errPTYWriterClosed) {
 		t.Fatalf("input after exit: %v", err)

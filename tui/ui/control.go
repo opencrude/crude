@@ -371,7 +371,8 @@ func (h *Host) Control(id ComponentID, epoch uint64, revision *uint64, op Contro
 	// Native collection wrappers may observe an operation before delegating it.
 	// Validate against the same source used by inspection/description before
 	// entering that wrapper or changing focus.
-	if _, ok := m.component.(nativeControlCollection); ok {
+	switch m.component.(type) {
+	case nativeControlCollection, virtualControlCollection:
 		if op.Verb == "activate" || op.Verb == "select" || op.Verb == "expand" || op.Verb == "close" {
 			if _, err := controlItemIndex(m.component, op.ItemID); err != nil {
 				return EventResult{}, err
@@ -455,7 +456,7 @@ func (h *Host) DescribeControl(id ComponentID, op ControlOperation) (control.Des
 	switch c := m.component.(type) {
 	case interface{ controlButtonAction(string) string }:
 		action = c.controlButtonAction(op.Verb)
-	case nativeControlCollection, *Menu, *Table, *Tree, *Tabs, *VirtualList:
+	case nativeControlCollection, virtualControlCollection, *Menu, *Table, *Tree, *Tabs, *VirtualList:
 		if op.Verb == "activate" || op.Verb == "select" || op.Verb == "expand" || op.Verb == "close" {
 			if _, err := controlItemIndex(c, op.ItemID); err != nil {
 				return control.Descriptor{}, err
@@ -505,7 +506,12 @@ func (h *Host) DescribeControl(id ComponentID, op ControlOperation) (control.Des
 			// when it is still advertised. Even selection needs contextual
 			// resolution here; only concrete native controls prove it local.
 			if p, ok := c.(ControlProvider); ok {
-				activation := c.(nativeControlCollection).controlActivateAction()
+				var activation string
+				if v, ok := c.(virtualControlCollection); ok {
+					activation = v.ControlVirtualList().activate
+				} else {
+					activation = c.(nativeControlCollection).controlActivateAction()
+				}
 				actions := p.ControlActions()
 				for _, d := range actions {
 					if d.ID == op.Verb {

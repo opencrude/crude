@@ -61,7 +61,7 @@ var paletteOrder = append(slices.Clone(paletteEditorCommands),
 	"file.new", "file.close", "file.revealInTree", "file.language", "file.encoding", "history.open",
 	"history.snapshot", "editor.privateRecovery",
 	// View
-	"view.toggle.sidebar", "terminal.toggle", "terminal.new", "terminal.picker", "terminal.menu", "view.jobs",
+	"view.toggle.sidebar", detailsCommand, "terminal.toggle", "terminal.new", "terminal.picker", "terminal.menu", "view.jobs",
 	"view.activity.workspaces", "chat.compact", "chat.full", "lsp.problems", "status.overview", "workspace.cost", "workspace.storage", "performance.open", "markdown.preview",
 	"markdown.split", "markdown.source", "lsp.inlayShow", "lsp.inlayHide", "lsp.inlayRefresh", "notifications.test",
 	// Git
@@ -909,6 +909,8 @@ func (m *App) executePaletteCommand(cmdID string) tea.Cmd {
 	case "history.snapshot":
 		return m.captureHistoryCmd()
 
+	case detailsCommand:
+		return m.toggleDetails(true)
 	case "view.toggle.sidebar":
 		m.ToggleSidebar()
 

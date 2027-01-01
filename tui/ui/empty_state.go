@@ -106,7 +106,7 @@ func (e EmptyState) Paint(buf *surface.CellBuffer, ox, oy int, r Rect, tokens *T
 		ink = tokens.Color(ColorAccent)
 	}
 	if large && icon != "" {
-		buf.WriteString(ox+r.X+r.W/2-1, oy+r.Y+y+emptyPictureRows/2, icon+LargeIconHeroMark, ink, bg, 0)
+		buf.WriteString(ox+r.X+r.W/2-1, oy+r.Y+y+emptyPictureRows/2, singleGlyph(icon)+LargeIconHeroMark, ink, bg, 0)
 	}
 	y += rows - len(hint) - 1
 	title := e.Title

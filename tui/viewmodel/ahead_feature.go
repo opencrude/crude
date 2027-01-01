@@ -483,6 +483,11 @@ func (m *App) showTouchedRow(msg *hostterm.GestureMsg) tea.Cmd {
 		to := *msg
 		to.Row = float64((want + step - 1) / step * step)
 		cmd = m.scrollTouched(to)
+		// A press acts on the rows of the last frame.
+		m.configureShell()
+		m.prepareShellSurface()
+		m.paintShellSurface()
+		m.rootHost.MarkPaint() // the frame itself still goes out
 		if _, found, ok = m.aheadSurface(); !ok {
 			return cmd
 		}

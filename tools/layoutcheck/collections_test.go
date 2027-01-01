@@ -19,6 +19,7 @@ func TestCollectionRoles(t *testing.T) {
 		// Single-answer and command pickers, not resource management.
 		"screens/filepicker/file_picker.go": 1, // one drive or starting folder
 		"input/input.go":                    2, "screens/codeactions/screen.go": 1,
+		"screens/details/details.go":         1, // a fact opens its own place
 		"screens/launcher/workspace_rows.go": 1, // a workspace to open, on the start page and on workspace home
 		"screens/completion/screen.go":       1, "screens/inlay/screen.go": 1, "screens/navigation/screen.go": 1,
 		"screens/notebookview/screen.go":              2, // one completion or kernel

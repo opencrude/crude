@@ -16,6 +16,21 @@ import (
 const Width = 5
 
 const (
+	// DetailsID identifies the first rail control.
+	DetailsID ui.ComponentID = "agent-rail/details"
+	// ActionDetails opens or closes the details panel.
+	ActionDetails = "details.toggle"
+)
+
+// DetailsLabel describes what the next press does.
+func DetailsLabel(open bool) string {
+	if open {
+		return "Hide details"
+	}
+	return "Show details"
+}
+
+const (
 	// ScreenID names the bar in the component tree.
 	ScreenID ui.ComponentID = "agent-rail"
 
@@ -95,6 +110,7 @@ type Screen struct {
 	agents  []Agent
 	buttons []*agentButton
 	places  []*placeButton
+	details *ui.RailButton
 	more    *ui.RailButton
 	shown   int
 }
@@ -102,6 +118,24 @@ type Screen struct {
 // New creates an empty rail.
 func New(tokens *ui.TokenSet) *Screen {
 	return &Screen{Base: ui.NewBase(ScreenID), tokens: tokens, more: ui.NewRailButton(ui.NewID(ScreenID, "more"), "More agents", ActionMore)}
+}
+
+// SetDetails reserves the first position for the panel toggle.
+func (s *Screen) SetDetails(open bool) {
+	if s.details == nil {
+		s.details = ui.NewRailButton(DetailsID, "", ActionDetails)
+	}
+	s.details.SetLabel(DetailsLabel(open))
+	s.details.SetTokens(s.tokens)
+	s.details.SetDisplay(ui.DetailsIcon.ForFont(s.tokens.NerdFont()), open, open)
+	s.details.SetShift(s.tokens.Gutter())
+}
+
+func (s *Screen) top() int {
+	if s.details != nil {
+		return ui.RailStride
+	}
+	return 0
 }
 
 // SetTokens applies a theme.
@@ -169,6 +203,7 @@ func (s *Screen) PlaceAt(row int) (Place, bool) {
 
 // AgentsAt returns the accounts of the logo at a row of the rail.
 func (s *Screen) AgentsAt(row int) []Agent {
+	row -= s.top()
 	if i := row / ui.RailStride; row >= 0 && i < s.shown {
 		return s.buttons[i].agents
 	}
@@ -177,7 +212,10 @@ func (s *Screen) AgentsAt(row int) []Agent {
 
 // Children implements ui.Parent.
 func (s *Screen) Children() []ui.Component {
-	out := make([]ui.Component, 0, s.shown+1+len(s.places))
+	out := make([]ui.Component, 0, s.shown+2+len(s.places))
+	if s.details != nil {
+		out = append(out, s.details)
+	}
 	for _, button := range s.buttons[:s.shown] {
 		out = append(out, button)
 	}
@@ -200,7 +238,11 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.SetBounds(r)
 	// The places have the rows of Errand and Settings at the other side: the
 	// last icon stands on the last row.
-	free := max(0, r.H-ui.RailStride*len(s.places))
+	top := min(r.H, s.top())
+	if s.details != nil {
+		s.details.Layout(ctx, ui.Rect{W: r.W, H: top})
+	}
+	free := max(0, r.H-top-ui.RailStride*len(s.places))
 	rows := (free + ui.RailStride - 1) / ui.RailStride
 	s.shown = min(len(s.buttons), rows)
 	if s.shown < len(s.buttons) {
@@ -210,7 +252,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		button.SetTokens(s.tokens)
 		button.SetDisplay(icon, false, false)
 		button.SetShift(s.tokens.Gutter())
-		button.Layout(ctx, ui.Rect{Y: i * ui.RailStride, W: r.W, H: min(ui.RailStride, free-i*ui.RailStride)})
+		button.Layout(ctx, ui.Rect{Y: top + i*ui.RailStride, W: r.W, H: min(ui.RailStride, free-i*ui.RailStride)})
 	}
 	for i, button := range s.buttons[:s.shown] {
 		place(button.RailButton, i, s.mark(button.agents[0]))
@@ -225,7 +267,8 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		button.SetDisplay(button.place.Icon, button.place.Open, button.place.Open)
 		button.SetShift(s.tokens.Gutter())
 		button.SetIconRow(ui.RailStride - 1)
-		button.Layout(ctx, ui.Rect{Y: max(0, r.H-ui.RailStride*(len(s.places)-i)), W: r.W, H: min(ui.RailStride, r.H)})
+		y := r.H - ui.RailStride*(len(s.places)-i)
+		button.Layout(ctx, ui.Rect{Y: max(top, y), W: r.W, H: max(0, y+ui.RailStride-max(top, y))})
 	}
 }
 

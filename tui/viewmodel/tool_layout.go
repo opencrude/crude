@@ -97,6 +97,7 @@ func (m *App) changeNavigation(view activitybar.View, direction int) {
 }
 
 func (m *App) resetToolLayout() {
+	m.details.width = 0
 	m.activity.toolLayout = viewstate.DefaultToolLayout()
 	m.hub.heights = make(map[string]int)
 	m.terminals.dockHeight = defaultTermDockHeight

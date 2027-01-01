@@ -493,8 +493,9 @@ in place of the computer list. Esc or Back returns to the list.
   decides. With a plain address, choose **Pair** and compare the pictures
   on both computers. Choose **They match** only if all four match. Leaving
   before completion stops the request and keeps the link for another try.
-  A saved connection takes its name from the host (`laptop` for
-  `laptop.example.ts.net`); a second one is `laptop 2`.
+  A saved connection takes the name that the paired computer gives itself
+  (`Welcome.ComputerName`), or else the host of its address. A second one is
+  `laptop 2`. **Pair again…** keeps the name.
 - **Use my phone**: on the local computer, scan the code or choose **Copy
   link**. If Crude asks to let other devices connect, **Allow** turns on
   remote access. The pairing window lasts five minutes. **Next device**

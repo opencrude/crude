@@ -131,10 +131,7 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 			shellheader.Segment{Text: modelWithEffort(identity), Role: ui.ColorMuted, Action: "agent.details", TargetID: target, Priority: 4})
 	}
 	identity = nextConnection(node, identity)
-	effort := ui.EffortLabel(identity.ThinkingEffort)
-	if node.Parent == nil && persistentSelected(owner, identity) {
-		effort = "∞ Persistent"
-	}
+	effort := agentEffort(node, owner, identity)
 	name := firstNonempty(m.ws.AccountName(identity.AccountID), "Account")
 	model := firstNonempty(identity.ModelID, "Model")
 	if speed := m.speedForAgent(id); speed.Tier != "" && speed.State == setting.SpeedSupported {
@@ -144,6 +141,14 @@ func (m *App) agentSelectors(node *agentstate.Node, target string, identity conv
 		choice(shellheader.AccountAction, "Account", name),
 		choice(shellheader.ModelAction, "Model", model),
 		choice(shellheader.EffortAction, "Reasoning effort", effort))
+}
+
+func agentEffort(node *agentstate.Node, owner *workspace.Session, identity conversation.TurnIdentity) string {
+	effort := ui.EffortLabel(identity.ThinkingEffort)
+	if node.Parent == nil && owner != nil && owner.Settings != nil && persistentSelected(owner, identity) {
+		effort = "∞ Persistent"
+	}
+	return effort
 }
 
 func (c *agentHeaderMenu) current(m *App) bool {
@@ -160,6 +165,10 @@ func (c *agentHeaderMenu) current(m *App) bool {
 }
 
 func (m *App) openAgentSelector(msg shellheader.ActionMsg) tea.Cmd {
+	return m.openAgentSelectorAt(msg, m.headerActionRect(msg.Action))
+}
+
+func (m *App) openAgentSelectorAt(msg shellheader.ActionMsg, anchor ui.Rect) tea.Cmd {
 	id := m.activeAgentTabID()
 	if id == "" || msg.TargetID != "agent:"+id {
 		return nil
@@ -171,7 +180,7 @@ func (m *App) openAgentSelector(msg shellheader.ActionMsg) tea.Cmd {
 	c := &agentHeaderMenu{
 		node: node, owner: owner, generation: m.workspaces.switchGen.Load(), revision: owner.SettingsRevision(),
 		identity: nextConnection(node, m.ws.AgentModelIdentity(id)), access: m.agentAccess(id),
-		editable: canChooseConnection(node), anchor: m.headerActionRect(msg.Action),
+		editable: canChooseConnection(node), anchor: anchor,
 	}
 	if c.anchor.Empty() {
 		c.anchor = m.headerActionRect(shellheader.AgentAction)

@@ -131,6 +131,9 @@ func sweepShell(t *testing.T, preset string, width, height int, folder string) [
 		return app.overlayHost.IsOpen(ui.OverlayContextMenu) || len(shownWindows(app)) > 0
 	}
 	closeAll := func(after string) {
+		if app.details.open {
+			app.closeDetails() // a panel at the side, not a window over the page
+		}
 		for range 6 {
 			if !open() {
 				return

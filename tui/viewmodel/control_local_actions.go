@@ -4,8 +4,10 @@ import (
 	"strings"
 
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/codeactions"
 	"crude/tui/screens/completion"
+	"crude/tui/screens/details"
 	"crude/tui/screens/inlay"
 	historyscreen "crude/tui/screens/localhistory"
 	"crude/tui/screens/navigation"
@@ -32,6 +34,39 @@ func (m *App) describeLocalControl(owner shellControlHost, localID ui.ComponentI
 	}
 	if action == "shellchat.incognito" || owner.window != nil && owner.window == m.overlayHost.Window(savePermissionOverlay) {
 		return control.Authority, true, nil
+	}
+	if owner.host == m.rootHost && localID == agentrail.DetailsID && action == agentrail.ActionDetails {
+		return control.Write, false, nil
+	}
+	if d := &m.details; d.open && d.mount != nil && owner.window == d.drawer && (d.drawer != nil || owner.host == m.rootHost) {
+		if localID == details.CloseID && action == details.ActionClose && d.mount.form != detailsPage {
+			return control.Write, false, nil
+		}
+		if localID == details.ListID {
+			switch action {
+			case "scroll", "set_offset", "select":
+				return control.Write, false, nil
+			case details.ActionOpen:
+				if op.Verb != "activate" {
+					break
+				}
+				switch op.ItemID {
+				case shellheader.AccessAction, shellheader.AccountAction:
+					return control.Authority, true, nil
+				case "compact":
+					// This starts a session operation, not local navigation.
+					return control.Write, true, nil
+				case shellheader.ModelAction, shellheader.EffortAction, "parent", "goal", "plan", "loops", "all-edits", "usage",
+					"folder", "encoding", "indentation", "problems", "commit", "history", "blame", "branch", "changes", "chats", "settings":
+					return control.Write, false, nil
+				}
+				for _, prefix := range []string{"child:", "edit:", "job:", "symbol:", "review:"} {
+					if strings.HasPrefix(op.ItemID, prefix) {
+						return control.Write, false, nil
+					}
+				}
+			}
+		}
 	}
 	sidebar := m.activity.view == activitySettings && owner.host == m.rootHost
 	window := m.settingsWindowActive() && owner.host == m.paneWindowHost(m.settings.window.group)

@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"crude/agent/provider"
 	"crude/agent/session"
+	"crude/core/shellport"
 	"crude/tui/rendering"
 	"crude/tui/screens/agentrail"
 	"crude/tui/screens/workspacehub"
@@ -34,6 +36,14 @@ func railApp(t *testing.T) *App {
 	ws.SetBackendConfig(config, t.TempDir())
 	app.activity.agents.known = false
 	return app
+}
+
+// offlineModels answers a question for models without a server or an agent
+// program: the real one downloads and starts the program.
+type offlineModels struct{ shellport.Workspace }
+
+func (offlineModels) PrepareAccountModels(string, string, string, string) func(context.Context) ([]setting.ModelEntry, error) {
+	return func(context.Context) ([]setting.ModelEntry, error) { return nil, errors.New("offline") }
 }
 
 // The rail shows who is signed in, agent programs first, while the window has
@@ -90,7 +100,7 @@ func TestAgentRailMenuTellsWhatThePlanHasLeft(t *testing.T) {
 	usage := &usageAccount{id: first.ID, supported: true}
 	app.errand.usage.accounts = []*usageAccount{usage}
 	app.showHeaderUsage(usage, accounting.PlanUsage{ReadAt: time.Now(), Windows: []accounting.PlanWindow{{Minutes: 300, UsedPercent: 18}, {Minutes: 7 * 24 * 60, UsedPercent: 57}}}, false)
-	menu := app.agentRailMenu(0)
+	menu := app.agentRailMenu(ui.RailStride)
 	text := ""
 	for _, section := range menu.Sections {
 		for _, item := range section.Items {
@@ -115,7 +125,7 @@ func TestTerminalGutterMovesTheRightEdge(t *testing.T) {
 		lines := strings.Split(ansi.Strip(app.View().RenderContent()), "\n")
 		end := func(y int) int { return rendering.VisibleWidth(strings.TrimRight(lines[y], " ")) }
 		rail, _ := app.screenRectOf(agentrail.ScreenID)
-		return end(rail.Y), end(len(lines) - 1)
+		return end(rail.Y + ui.RailStride), end(len(lines) - 1)
 	}
 	logo, footer := ends(0)
 	if moved, below := ends(1); moved != logo+1 || below != footer+1 {
@@ -248,6 +258,7 @@ func level(t *testing.T, item ui.ContextMenuItem) *ui.ContextMenuState {
 // Settings keep theirs.
 func TestAnAgentOpensItsAccountsAndTheseTheirModels(t *testing.T) {
 	app := railApp(t)
+	app.ws = offlineModels{app.ws}
 	app.agents.models = map[string][]setting.ModelEntry{"router": {{ID: "beta", Name: "Beta"}, {ID: "alpha", Name: "Alpha"}}}
 	var picked sessionLead
 	current := sessionLead{}
@@ -354,10 +365,10 @@ func TestRailHasProgramsAndPlans(t *testing.T) {
 	app.registerOverlayHandlers()
 	app.Update(tea.WindowSizeMsg{Width: 150, Height: 40})
 	_ = app.View()
-	if agents := app.activity.rail.AgentsAt(ui.RailStride); agents != nil {
+	if agents := app.activity.rail.AgentsAt(2 * ui.RailStride); agents != nil {
 		t.Fatalf("an account without usage is on the rail: %+v", agents)
 	}
-	if labels := menuLabels(app.agentRailMenu(0)); !strings.Contains(labels, "New chat New incognito chat Older sessions") {
+	if labels := menuLabels(app.agentRailMenu(ui.RailStride)); !strings.Contains(labels, "New chat New incognito chat Older sessions") {
 		t.Fatalf("the menu of a program has %s", labels)
 	}
 	usage := &usageAccount{id: "router", name: "Router", supported: true}

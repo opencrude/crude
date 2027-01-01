@@ -505,6 +505,7 @@ func TestPaletteListsGlobalCommandsOnly(t *testing.T) {
 		"update.restart",
 		"view.activity.git",
 		"view.activity.workspaces",
+		"view.details",
 		"view.jobs",
 		"view.toggle.sidebar",
 		"voice.choose",

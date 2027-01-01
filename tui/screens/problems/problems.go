@@ -191,23 +191,7 @@ func New(th *theme.Theme) *Screen {
 	s.filter.SetPlaceholder("Search problems")
 	s.filter.SetPromptPlacement(ui.PromptEnd)
 	s.filter.SetSubmitAction(actionFirstResult)
-	s.filter.OnChanged(func(value string) {
-		// Old rows index the old groups. A new search neither restores that
-		// cursor nor completes a pointer gesture against a reordered file.
-		s.rows = s.rows[:0]
-		s.list.CancelPointerCapture()
-		s.list.lastClickKey, s.list.lastClickAt = "", time.Time{}
-		wasEmpty := s.query.Empty()
-		s.query = textsearch.CompileFilter(strings.TrimSpace(value))
-		if wasEmpty != s.query.Empty() {
-			// Inspections keep their exact display order off the UI thread.
-			s.groups = slices.Clone(s.groups)
-			s.orderGroups()
-		}
-		s.rebuild()
-		s.list.cursor, s.list.anchor, s.list.hover = 0, 0, -1
-		s.list.scroll.ScrollTo(0)
-	})
+	s.filter.OnChanged(s.applySearch)
 	s.list = &list{Base: ui.NewBase(ListID), owner: s, scroll: ui.NewScrollModel(), hover: -1}
 	s.scrollbar = ui.NewScrollbarControl(ScrollID, s.list.scroll, ts)
 	s.scrollbar.SetSurfaceBackground(ui.ColorBg)
@@ -215,6 +199,24 @@ func New(th *theme.Theme) *Screen {
 	s.link = s.newStatusLink(statusID, "", statusAction)
 	s.SetTokens(ts)
 	return s
+}
+
+func (s *Screen) applySearch(value string) {
+	// Old rows index the old groups. A new search neither restores that
+	// cursor nor completes a pointer gesture against a reordered file.
+	s.rows = s.rows[:0]
+	s.list.CancelPointerCapture()
+	s.list.lastClickKey, s.list.lastClickAt = "", time.Time{}
+	wasEmpty := s.query.Empty()
+	s.query = textsearch.CompileFilter(strings.TrimSpace(value))
+	if wasEmpty != s.query.Empty() {
+		// Inspections keep their exact display order off the UI thread.
+		s.groups = slices.Clone(s.groups)
+		s.orderGroups()
+	}
+	s.rebuild()
+	s.list.cursor, s.list.anchor, s.list.hover = 0, 0, -1
+	s.list.scroll.ScrollTo(0)
 }
 
 func (s *Screen) SetTokens(ts *ui.TokenSet) {
@@ -799,6 +801,28 @@ func linesText(problems []Problem) string {
 		}
 	}
 	return strings.Join(lines, "\n")
+}
+
+// RevealFile brings the first current result of a file into view. Preserve a
+// search that already includes it; clear only a search that hides the file.
+func (s *Screen) RevealFile(path string) bool {
+	if s.collapsed[path] {
+		delete(s.collapsed, path)
+		s.rebuild()
+	}
+	for {
+		for i, row := range s.rows {
+			if row.problem >= 0 && s.groups[row.group].path == path {
+				s.list.move(i, false)
+				return true
+			}
+		}
+		if s.query.Empty() {
+			return false
+		}
+		s.filter.SetValue("")
+		s.applySearch("")
+	}
 }
 
 // SelectionText is the copy text of the selected rows. A file row stands for

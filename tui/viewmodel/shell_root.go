@@ -25,6 +25,7 @@ const (
 	shellTermDockSlot
 	shellMainPanesSlot
 	shellAgentRailSlot
+	shellDetailsSlot
 	shellSlotCount
 )
 
@@ -44,6 +45,8 @@ func (id shellSlotID) String() string {
 		return "shell/main-panes"
 	case shellAgentRailSlot:
 		return "shell/agent-rail"
+	case shellDetailsSlot:
+		return "shell/details"
 	}
 	return "shell/none"
 }
@@ -71,6 +74,7 @@ type shellRoot struct {
 	termDock  ui.Component
 	mainPanes ui.Component
 	agentRail ui.Component
+	details   ui.Component
 
 	slots [shellSlotCount]shellSlot
 	dirty bool
@@ -117,6 +121,8 @@ func (s *shellRoot) SetScreen(id shellSlotID, c ui.Component) {
 		s.mainPanes = c
 	case shellAgentRailSlot:
 		s.agentRail = c
+	case shellDetailsSlot:
+		s.details = c
 	default:
 		return
 	}
@@ -137,6 +143,7 @@ func (s *shellRoot) Children() []ui.Component {
 	appendSlot(shellTermDockSlot, s.termDock)
 	appendSlot(shellMainPanesSlot, s.mainPanes)
 	appendSlot(shellAgentRailSlot, s.agentRail)
+	appendSlot(shellDetailsSlot, s.details)
 	return out
 }
 
@@ -162,6 +169,7 @@ func (s *shellRoot) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	layoutSlot(shellTermDockSlot, s.termDock)
 	layoutSlot(shellMainPanesSlot, s.mainPanes)
 	layoutSlot(shellAgentRailSlot, s.agentRail)
+	layoutSlot(shellDetailsSlot, s.details)
 }
 
 // Paint is a no-op: children are painted by Host.paintNode at their slot

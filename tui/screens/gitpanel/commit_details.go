@@ -415,33 +415,62 @@ func (d *commitDetails) paintRow(buf *surface.CellBuffer, x, y, width int, item 
 		state = ui.StateDisabled // the files of the commit before
 	}
 	fill, ink, muted := paintRowFrame(buf, x, y, width, tokens, state)
-	filled := state == ui.StateFocused
-	col, end := x+1+node.depth*commitIndent, x+width-1
+	node.paintLine(buf, x, y, width, ink, muted, fill, tokens, state == ui.StateFocused, d.ready, d.folded[node.path])
+}
+
+// CommitFileRow is one visible row of the shared comparison tree.
+type CommitFileRow struct {
+	node   *commitNode
+	folded bool
+}
+
+// Rows applies the same folder visibility as the commit reader.
+func (tree *CommitFiles) Rows(folded map[string]bool) []CommitFileRow {
+	nodes := tree.visible(folded)
+	rows := make([]CommitFileRow, len(nodes))
+	for i, n := range nodes {
+		rows[i] = CommitFileRow{node: n, folded: folded[n.path]}
+	}
+	return rows
+}
+
+// Entry returns the path, displayed name and type of this row.
+func (r CommitFileRow) Entry() (path, name string, folder bool) {
+	return r.node.path, r.node.name, r.node.folder()
+}
+
+// PaintDetail draws the row inside a grouped list with its own selection fill.
+func (r CommitFileRow) PaintDetail(buf *surface.CellBuffer, x, y, width int, ink, muted, fill cell.Color, tokens *ui.TokenSet, focused bool) {
+	r.node.paintLine(buf, x, y, width, ink, muted, fill, tokens, focused, true, r.folded)
+}
+
+func (n *commitNode) paintLine(buf *surface.CellBuffer, x, y, width int, ink, muted, fill cell.Color, tokens *ui.TokenSet, filled, ready, folded bool) {
+	col, end := x+1+n.depth*commitIndent, x+width-1
 	if col >= end {
 		return
 	}
-	mark := ui.DisclosureMark{X: col, Y: y, W: ui.DisclosureMarkWidth, H: 1, Expanded: !d.folded[node.path]}
+	mark := ui.DisclosureMark{X: col, Y: y, W: ui.DisclosureMarkWidth, H: 1, Expanded: !folded}
 	col += ui.DisclosureMarkWidth
-	if node.folder() {
+	if n.folder() {
 		mark.Paint(buf, 0, 0, tokens, muted, fill, ui.StateDefault)
 		if tokens.NerdFont() && col+4 < end {
-			icon := folderIcon(!d.folded[node.path])
+			icon := folderIcon(!folded)
 			role := tokens.TreeDirIcon()
-			if filled || !d.ready {
+			if filled || !ready {
 				role = muted
 			}
 			buf.WriteString(col, y, icon, role, fill, 0)
 			col += rendering.VisibleWidth(icon) + 2
 		}
-		col = buf.WriteString(col, y, rendering.TruncateMiddleVisual(node.name, end-col, "…"), ink, fill, 0)
-		if count := "  " + fileCount(node.files); col+rendering.VisibleWidth(count) <= end {
+		col = buf.WriteString(col, y, rendering.TruncateMiddleVisual(n.name, end-col, "…"), ink, fill, 0)
+		if count := "  " + fileCount(n.files); col+rendering.VisibleWidth(count) <= end {
 			buf.WriteString(col, y, count, muted, fill, 0)
 		}
 		return
 	}
-	file := node.file
+	file := n.file
 	role := func(r ui.SemanticColor) cell.Color {
-		if filled || !d.ready {
+		if filled || !ready {
 			return muted
 		}
 		return tokens.Color(r)
@@ -469,14 +498,14 @@ func (d *commitDetails) paintRow(buf *surface.CellBuffer, x, y, width int, item 
 		end = at - 1
 	}
 	iconInk := cell.NoColor
-	if filled || !d.ready {
+	if filled || !ready {
 		iconInk = muted
 	}
-	col += tokens.PaintFileIcon(buf, col, y, end-col, node.name, iconInk, fill)
+	col += tokens.PaintFileIcon(buf, col, y, end-col, n.name, iconInk, fill)
 	if file.Code == "D" && !filled {
 		ink = muted
 	}
-	col = buf.WriteString(col, y, rendering.TruncateVisual(node.name, max(0, end-col), "…"), ink, fill, 0)
+	col = buf.WriteString(col, y, rendering.TruncateVisual(n.name, max(0, end-col), "…"), ink, fill, 0)
 	if file.OriginalPath != "" && col+4 < end {
 		buf.WriteString(col, y, rendering.TruncateMiddleVisual("  ← "+file.OriginalPath, end-col, "…"), muted, fill, 0)
 	}

@@ -15,6 +15,10 @@ import (
 // The standard menu owns keyboard/pointer navigation and terminal bounds. A
 // selection requests the ordinary serialized Save pipeline, never a UI writer.
 func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
+	return m.openEncodingMenuAt(ed, m.headerActionRect("editor-encoding"))
+}
+
+func (m *App) openEncodingMenuAt(ed *editor.Editor, anchor ui.Rect) tea.Cmd {
 	if ed == nil || !ed.IsOpen() || ed.ReadOnly() {
 		return nil
 	}
@@ -53,7 +57,7 @@ func (m *App) openEncodingMenu(ed *editor.Editor) tea.Cmd {
 			}
 		},
 	}}})
-	return m.openMenuFor(m.headerActionRect("editor-encoding"), menu)
+	return m.openMenuFor(anchor, menu)
 }
 
 const editorReloadOverlay ui.OverlayID = "editor-reload"

@@ -391,6 +391,9 @@ func (m *App) openFooterMenu() {
 			m.runDetachedAsyncCmd(func() tea.Msg { return message })
 		}})
 	}
+	if m.width <= 60 {
+		items = append(items, ui.ContextMenuItem{Label: "Details", Mark: m.menuMark(ui.DetailsIcon), Action: func() { m.menus.command = m.toggleDetails(false) }})
+	}
 	menu := &ui.ContextMenuState{Title: "Views", Sections: []ui.ContextMenuSection{{Items: items}}}
 	if anchor, ok := m.footerSegmentRect("footer-more"); ok {
 		m.openMenuFor(anchor, menu)

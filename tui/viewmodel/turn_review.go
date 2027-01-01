@@ -103,6 +103,7 @@ func (m *App) applyTurnReview(msg turnReviewMsg) {
 	}
 	p.review.cancel = nil
 	p.review.data = msg.data
+	p.finishedReview = p.review
 	if msg.data.Files != 0 || msg.data.Failed {
 		m.rootHost.MarkLayout()
 		m.forceFrame()

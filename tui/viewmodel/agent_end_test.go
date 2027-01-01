@@ -34,7 +34,7 @@ func TestAgentTabMenuStopsAndEndsTheAgent(t *testing.T) {
 	}
 	node := app.ws.AgentMgr().Node("orch-1")
 	node.State.Running = true
-	if got := joinedLabels(menu()); !strings.Contains(got, "Close tabs to the right|Stop agent|End agent") {
+	if got := joinedLabels(menu()); !strings.Contains(got, "Close tabs to the right|Details|Stop agent|End agent") {
 		t.Fatalf("a working agent: %s", got)
 	}
 	node.State.Running = false
@@ -58,7 +58,7 @@ func TestCheckedAgentsEndAfterOneQuestion(t *testing.T) {
 		rows = append(rows, ui.ListItem{ID: "agent:" + id, Label: id})
 	}
 	menu := app.resourceGroupMenu(rows, func() bool { return true })
-	if got := joinedLabels(menu); !strings.HasPrefix(got, "Stop 2 agents|End 3 agents|Minimize 3 agents|") {
+	if got := joinedLabels(menu); !strings.HasPrefix(got, "Stop 2 agents|End 3 agents|Minimize 3 chats|") {
 		t.Fatalf("group menu: %s", got)
 	}
 	app.endAgents("orch-1", "orch-2", "orch-3")

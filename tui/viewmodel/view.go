@@ -16,6 +16,7 @@ import (
 	"crude/tui/cell"
 	"crude/tui/rendering"
 	"crude/tui/screens/activitylist"
+	"crude/tui/screens/details"
 	"crude/tui/screens/launcher"
 	"crude/tui/screens/panelchrome"
 	"crude/tui/screens/shellchat"
@@ -294,6 +295,7 @@ func (m *App) configureShell() {
 	}
 
 	// Screen projections/binds (paint happens once via rootHost.Paint).
+	m.configureDetails()
 	m.configureHeaderScreen()
 	m.configureFooterScreen()
 	m.configureSidebarScreen()
@@ -363,6 +365,12 @@ func (m *App) syncRootFocus() {
 	}
 	if id == ui.RootID {
 		switch m.focusTarget() {
+		case FocusDetails:
+			id = details.ListID
+			if m.details.first && m.details.mount != nil {
+				m.details.mount.screen.SelectFirst()
+				m.details.first = false
+			}
 		case FocusTree:
 			switch m.activity.view {
 			case activityFiles:
@@ -614,6 +622,7 @@ func (m *App) configureHeaderScreen() {
 			right = slices.Insert(right, len(right)-signalSegments(right), menu)
 		}
 	}
+	right = m.detailsHeader(right)
 	if m.headerScreen.SetProjection(shellheader.Projection{
 		ModelName: m.sessions.modelName,
 		StartTime: m.ws.StartTime(),

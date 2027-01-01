@@ -239,7 +239,7 @@ func (m *App) refreshActivityList() {
 		changed = list.SetItems(m.settingsSidebarItems()) || changed
 	case activityRemotes:
 		list.SetHeading("Computers")
-		list.SetEmpty(ui.EmptyState{Icon: ui.ComputerIcon, Title: "No computers here", Hint: "Open the Crude app."})
+		list.SetEmpty(ui.EmptyState{Icon: ui.ComputerIcon, Title: "Not in a browser", Hint: "Open Crude on your computer."})
 		starts = m.remoteStarts()
 		hint = m.remoteHint()
 		changed = list.SetItems(m.remoteConnectionItems()) || changed
@@ -422,6 +422,9 @@ func (m *App) handleHostAction(action *ui.Action) tea.Cmd {
 		return nil
 	}
 	m.logAction("view", action.ID)
+	if cmd, handled := m.detailsAction(action); handled {
+		return cmd
+	}
 	if cmd, handled := m.handleCompletionAction(action); handled {
 		return cmd
 	}

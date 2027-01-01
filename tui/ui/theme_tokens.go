@@ -568,9 +568,13 @@ func (ts *TokenSet) ModelLogo(model string) string {
 
 // ErrandMark is the icon of Errand, the drop of Crude: full, or low while the
 // clock shows that it works. It is two cells wide in Crude's own font, as the
-// logos are. Among the letters of a plain rail it is a letter too.
+// logos are. Among the letters of a plain rail it is a letter too, small while
+// the drop is low.
 func (ts *TokenSet) ErrandMark(low bool) string {
 	if !ts.NerdFont() {
+		if low {
+			return "e"
+		}
 		return "E"
 	}
 	name, mark := "crude", ts.Glyphs().Errand
@@ -583,8 +587,11 @@ func (ts *TokenSet) ErrandMark(low bool) string {
 // ChatIcon is the icon of the chats: a stack of three layers, the work with AI
 // that a person can open again. It is two cells wide in Crude's own font.
 func (ts *TokenSet) ChatIcon() ActionIcon {
-	return ActionIcon{Text: "C", Nerd: cmp.Or(ts.AgentLogo("chat"), "\U000f0f58")}
+	return ActionIcon{Text: "C", Nerd: cmp.Or(ts.AgentLogo("chat"), chatStackGlyph)}
 }
+
+// chatStackGlyph is the same stack as one glyph of the Nerd Font.
+const chatStackGlyph = "\U000f0f58"
 
 // CrudeFont reports whether the terminal draws Crude RTL's own symbols, one cell
 // each. A terminal that gives private-use characters two cells gets the plain

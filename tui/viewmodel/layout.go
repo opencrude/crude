@@ -188,7 +188,7 @@ func (m *App) computeLayout() LayoutInfo {
 		sidebarW += m.sidebarPanelWidth() + 1
 	}
 
-	contentW := m.width - frame.Right - m.frameGap() - sidebarW
+	contentW := m.width - frame.Right - m.frameGap() - sidebarW - m.detailsSpace(sidebarW)
 	padLR := m.contentPad()
 	innerW := max(contentW-padLR*2, 20)
 	editorW := max(contentW-padLR*2, 20)

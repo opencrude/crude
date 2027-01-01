@@ -90,6 +90,12 @@ func (m *App) paintFrame(buf *surface.CellBuffer) {
 	p.rule0(header.X, top, header.W)
 	p.rule0(footer.X, bottom, footer.W)
 	islands := []ui.Rect{side, main}
+	if panel := slot(shellDetailsSlot); !panel.Empty() && m.details.mount != nil && m.details.mount.form == detailsDock {
+		p.gap(panel.X, panel.Y, panel.H)
+		panel.X++
+		panel.W--
+		islands = append(islands, panel)
+	}
 	if !dock.Empty() {
 		// The first row of the bottom panel is its divider: the gap to the
 		// panes above it. Crude's own font draws a gap in the middle of the row,

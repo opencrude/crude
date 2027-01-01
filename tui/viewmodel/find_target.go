@@ -71,7 +71,7 @@ func (t transcriptTarget) FindTitle() string {
 		return t.title
 	}
 	if node := t.app.ws.AgentMgr().Node(t.screen.AgentID()); node != nil {
-		if label := t.app.agentLabel(node); label != "" {
+		if label := t.app.chatLabel(node); label != "" {
 			return label
 		}
 	}

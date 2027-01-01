@@ -30,6 +30,7 @@ import (
 	"crude/tui/hostterm"
 	"crude/tui/perf"
 	"crude/tui/rendering"
+	"crude/tui/screens/agentrail"
 	"crude/tui/screens/boardbrowser"
 	"crude/tui/screens/codeactions"
 	"crude/tui/screens/confirmation"
@@ -782,6 +783,10 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch msg.Action {
 		case sessionSkills, shellheader.UsageAction, shellheader.CostAction, shellheader.AccessAction, shellheader.AgentAction, shellheader.AccountAction, shellheader.ModelAction, shellheader.EffortAction:
 			return m, m.openAgentSelector(msg)
+		case agentrail.ActionDetails:
+			return m, m.toggleDetails(false)
+		case "details.back":
+			m.closeDetails()
 		case "navigation.open":
 			m.openNavigationMenu()
 		case "navigation.back":
@@ -900,6 +905,9 @@ func (m *App) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.applySuggestionStatus(msg)
 		return m, nil
 	case shellfooter.ActionMsg:
+		if m.phoneChrome() && m.details.open {
+			m.closeDetails()
+		}
 		switch msg.Action {
 		case voiceTalkAction:
 			if msg.TargetID == m.voiceTarget() && m.voice.manual {
@@ -1322,7 +1330,7 @@ func (m *App) handleTick() (tea.Model, tea.Cmd) {
 	}
 
 	perf.SentinelTick()
-	return m, tea.Batch(treeDragCmd, diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, pauseCmd, m.headerUsageTick(now), m.readChatAhead(), clockTickCmd(m.nextTickDelay(time.Now())))
+	return m, tea.Batch(m.tickDetails(now), treeDragCmd, diskSyncCmd, gitCmd, headerGitCmd, treeGitCmd, m.tickGitRepositoryCatalog(now), m.tickGitRepositoryStates(now), launcherCmd, perfCmd, errandCmd, activityCmd, pauseCmd, m.headerUsageTick(now), m.readChatAhead(), clockTickCmd(m.nextTickDelay(time.Now())))
 }
 
 // wantsFastTick reports whether the 16 ms streaming tick is justified right
@@ -1399,6 +1407,12 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 	}
 
 	switch msg := msg.(type) {
+	case detailsFileMsg:
+		m.applyDetailsFile(msg)
+	case detailsChangesMsg:
+		m.applyDetailsChanges(msg)
+	case detailsHistoryMsg:
+		m.applyDetailsHistory(msg)
 	case inputAdmissionMsg:
 		cmds = append(cmds, m.applyInputAdmission(msg))
 	case chatPinnedMsg:

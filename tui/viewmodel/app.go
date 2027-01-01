@@ -110,6 +110,8 @@ type App struct {
 	panes panesFeature
 	// activity holds the activity bar, its tool list and the tool layout.
 	activity activityFeature
+	// details owns the right-side inspector of this window.
+	details detailsFeature
 	// problems holds the Problems pane and its diagnostic popovers.
 	problems problemsFeature
 	// ask holds Ask Crude requests that wait for their chat or file.
@@ -918,7 +920,7 @@ func (m *App) registerOverlayHandlers() {
 		}
 		m.presentPhoneSheet(fw)
 		switch id {
-		case ui.OverlayCompletion, ui.OverlayNavigation, ui.OverlayInlayHints, ui.OverlayOutline,
+		case detailsOverlay, ui.OverlayCompletion, ui.OverlayNavigation, ui.OverlayInlayHints, ui.OverlayOutline,
 			ui.OverlaySnippetChoices, ui.OverlaySignatureHelp, ui.OverlaySymbolHover,
 			ui.OverlayDiagHover, ui.OverlayDiagContext, ui.OverlayTextPrompt, codeActionsOverlay,
 			ui.OverlayPlanHover, ui.OverlayConnectionHealth, ui.OverlayTooltip, ui.OverlaySettingsFieldHelp, ui.OverlaySnackbar, ui.OverlayPickBar:

@@ -11,6 +11,10 @@ import (
 )
 
 func (m *App) openIndentationMenu(ed *editor.Editor) tea.Cmd {
+	return m.openIndentationMenuAt(ed, m.headerActionRect("editor-indentation"))
+}
+
+func (m *App) openIndentationMenuAt(ed *editor.Editor, anchor ui.Rect) tea.Cmd {
 	if ed == nil || !ed.IsOpen() {
 		return nil
 	}
@@ -66,7 +70,7 @@ func (m *App) openIndentationMenu(ed *editor.Editor) tea.Cmd {
 	if r := m.editor.configRequests[ed.Primary()]; r != nil && r.err != nil {
 		menu.Sections[0].SectionLabel = "EditorConfig could not be read. Reload to retry."
 	}
-	return m.openMenuFor(m.headerActionRect("editor-indentation"), menu)
+	return m.openMenuFor(anchor, menu)
 }
 func (m *App) openIndentationWidth(ed *editor.Editor, tab bool) tea.Cmd {
 	token, generation := ed.ActionToken(), m.workspaces.switchGen.Load()

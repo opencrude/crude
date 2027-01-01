@@ -18,7 +18,6 @@ import (
 	remotesscreen "crude/tui/screens/remotes"
 	settingsui "crude/tui/screens/settingspages"
 	"crude/tui/ui"
-	"crude/types/statuscenter"
 	"crude/types/usertext"
 )
 
@@ -884,8 +883,8 @@ func (m *App) applyRemoteResult(r remoteManagerResult) tea.Cmd {
 	case "folders":
 		if r.err != nil {
 			m.presentOperationIssuePrompt(operationIssuePrompt{
-				OperationIssue: statuscenter.OperationIssue{Title: "Could not open folders on " + r.name, Summary: usertext.Sentence(remoteSafeError(r.err))},
-				action:         operationIssueAction{label: "Try again", run: func() tea.Cmd { return m.openRemoteFolders(r.id) }},
+				Title: "Could not open folders on " + r.name, Summary: usertext.Sentence(remoteSafeError(r.err)),
+				action: operationIssueAction{label: "Try again", run: func() tea.Cmd { return m.openRemoteFolders(r.id) }},
 			}, "")
 			return nil
 		}

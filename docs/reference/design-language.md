@@ -81,6 +81,8 @@ blank row, and the list. It has no title, because the rail names it, and no line
 - Chats have a stack of three solid layers (`TokenSet.ChatIcon`): work with AI that you
   can open again. **New chat** has the plus, as every row that starts something.
 - An icon at rest is muted.
+- Without a Nerd Font there are no icons and no logos. A bare icon of a rail is then one
+  capital letter, and Errand is `E`.
 
 ## Motion
 
