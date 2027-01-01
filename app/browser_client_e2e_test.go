@@ -399,8 +399,13 @@ try {
   assert.equal(await page.$eval('#card-identity', row => row.hidden), true);
   await page.click('#card-actions button');
   await checkCode();
-  assert.deepEqual(await buttons(), ['They match', 'They don\u2019t match']);
+  assert.deepEqual(await buttons(), ['They match', 'Do not pair']);
   await checkHost();
+  // Refusing here must end the comparison, not move on to host approval.
+  await page.click('#card-actions .danger');
+  await page.waitForFunction(() => document.getElementById('card-title').innerText === 'Not paired');
+  assert.equal(await page.$eval('#card-code', row => row.hidden), true);
+  assert.deepEqual(await buttons(), ['Pair without the code']);
 
   // Exercise the page's clipboard event without a real clipboard or
   // admitting a browser to a shell. Only this test page gets the stub.
