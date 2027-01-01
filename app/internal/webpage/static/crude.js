@@ -1493,6 +1493,8 @@ class App {
     this.reported = 0;
     this.next = null; // the shell that takes over (move)
     this.used = false; // the person did something in this shell
+    this.tabs = new BroadcastChannel('crude.shell'); // the other tabs of this device
+    this.tabs.addEventListener('message', () => this.makeRoom());
     $('card-run-on').addEventListener('change', (event) => this.choose(event.target.value));
     this.view.onInput = (data) => {
       if (this.connected) this.handle?.input(data);
@@ -1856,6 +1858,7 @@ class App {
 
   open(options) {
     this.stop(!!options.call);
+    if (!options.pair) this.tabs.postMessage('open');
     this.pairing = !!options.pair;
     this.local = !options.call && !options.pair && this.canRunHere();
     if (!this.local && !this.client) {
@@ -1882,6 +1885,21 @@ class App {
     const handle = this.handle;
     this.handle = null;
     handle?.close();
+  }
+
+  // makeRoom ends the shell of this tab, because the person opened Crude in
+  // another one. Two shells with the identity of one device take the connection
+  // from each other without end, and neither can be used.
+  makeRoom() {
+    if (this.pairing || !this.handle && !this.retryTimer) return;
+    this.stop();
+    status('');
+    lastScreen.hide();
+    this.showElsewhere();
+  }
+
+  showElsewhere(text) {
+    panel.show({ title: 'Open in another tab', text: text || 'Crude is open in another tab on this device.', actions: [{ label: 'Use it here', primary: true, run: () => this.connect() }] });
   }
 
   event(handle, type, data) {
@@ -2089,7 +2107,7 @@ class App {
         panel.show({ title: 'Crude closed', text: end.message || 'The shell on the computer ended.', actions: [again] });
         break;
       case 'replaced':
-        panel.show({ title: 'Open in another tab', text: end.message || 'Crude is open in another tab on this device.', actions: [{ label: 'Use it here', primary: true, run: () => this.connect() }] });
+        this.showElsewhere(end.message);
         break;
       case 'revoked':
       case 'failed':

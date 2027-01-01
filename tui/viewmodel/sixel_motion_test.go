@@ -92,6 +92,7 @@ func TestSixelFileWheelZoomsNativeImageAndDragPreviews(t *testing.T) {
 		t.Fatal("a pause during capture replaced the live preview with a native raster")
 	}
 	app.Update(tea.MouseReleaseMsg{X: x + 12, Y: y + 1, Button: tea.MouseLeft})
+	app.presentImmediateFrame() // on a busy computer a frame can wait for its turn
 	panned := app.View()
 	panned.Surface.Draw(grid, panned.Surface.Bounds())
 	anchor = []rune(grid.CellAt(x, y).Content)
@@ -144,8 +145,23 @@ func TestSixelFileSmallPanePansNatively(t *testing.T) {
 		}
 		last = text
 	}
+	// Only the pane counts: other parts of the window have news of their own.
+	pane := func() string {
+		view := app.View()
+		grid := uv.NewScreenBuffer(rect.X+rect.W, rect.Y+rect.H)
+		view.Surface.Draw(grid, view.Surface.Bounds())
+		var cells strings.Builder
+		for row := rect.Y; row < rect.Y+rect.H; row++ {
+			for column := rect.X; column < rect.X+rect.W; column++ {
+				cells.WriteString(grid.CellAt(column, row).Content)
+			}
+		}
+		return cells.String()
+	}
+	panned := pane()
 	app.Update(tea.MouseReleaseMsg{X: x + 9, Y: y + 1, Button: tea.MouseLeft})
-	if released := app.View(); len(contentImages(released)) != 1 || released.RenderContent() != last {
+	app.presentImmediateFrame()
+	if released := app.View(); len(contentImages(released)) != 1 || pane() != panned || !strings.ContainsRune(panned, kitty.Placeholder) {
 		t.Fatal("release changed the natively panned image")
 	}
 }

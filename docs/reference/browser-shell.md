@@ -286,7 +286,9 @@ never gains host administration. Each device has a private composer profile
 (`web-<device>`), so its drafts and state are its own.
 
 - One shell for each device. A second tab of the same device takes the shell
-  over; the first tab is told `replaced`.
+  over; the first tab is told `replaced`. A shell that runs on the device hears
+  it from the new tab, over the `BroadcastChannel` `crude.shell`, and ends. The
+  first tab then shows **Use it here**.
 - When the page goes away, the shell keeps running for the session grace and
   the next connection of that device attaches to it again, redrawn.
 - **Revoke** or turning remote access off ends the stream with `revoked` and
