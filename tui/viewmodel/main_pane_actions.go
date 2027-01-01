@@ -1103,21 +1103,15 @@ func (m *App) paintPaneDropPreview() {
 	bg, edge := t.Color(ui.ColorHover), t.Color(ui.ColorAccent)
 	buf := m.mainSurf.Buffer()
 	ui.FillRect(buf, 0, 0, r, cell.BlankCell(bg))
-	right, bottom := r.X+r.W-1, r.Y+r.H-1
-	for x := r.X; x <= right; x++ {
-		buf.Set(x, r.Y, cell.NewCell('─', edge, bg, 0))
-		buf.Set(x, bottom, cell.NewCell('─', edge, bg, 0))
+	if r.W == 1 || r.H == 1 {
+		ch := '─'
+		if r.W == 1 {
+			ch = '│'
+		}
+		ui.FillRect(buf, 0, 0, r, cell.NewCell(ch, edge, bg, 0))
+		return
 	}
-	for y := r.Y; y <= bottom; y++ {
-		buf.Set(r.X, y, cell.NewCell('│', edge, bg, 0))
-		buf.Set(right, y, cell.NewCell('│', edge, bg, 0))
-	}
-	if r.W > 1 && r.H > 1 {
-		buf.Set(r.X, r.Y, cell.NewCell('╭', edge, bg, 0))
-		buf.Set(right, r.Y, cell.NewCell('╮', edge, bg, 0))
-		buf.Set(r.X, bottom, cell.NewCell('╰', edge, bg, 0))
-		buf.Set(right, bottom, cell.NewCell('╯', edge, bg, 0))
-	}
+	ui.PaintOutline(buf, r, t, edge, bg)
 }
 
 // menuShortcut is the key a menu row shows: the action's own binding from the

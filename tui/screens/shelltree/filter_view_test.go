@@ -74,7 +74,7 @@ func TestAsyncSearchFilterArrowKeysNavigateProjection(t *testing.T) {
 	host.Layout()
 	host.Focus(FilterID)
 	buf := paintHost(t, host, 40, 10)
-	if findRowContaining(t, buf, "main.go") != 2 || findRowContaining(t, buf, "pkg") != 3 || findRowContaining(t, buf, "util.go") != 4 || strings.Index(PlainRow(buf, 4, 40), "╰") <= strings.Index(PlainRow(buf, 3, 40), "╰") {
+	if findRowContaining(t, buf, "main.go") != 2 || findRowContaining(t, buf, "pkg") != 3 || findRowContaining(t, buf, "util.go") != 4 || strings.Index(PlainRow(buf, 4, 40), "└") <= strings.Index(PlainRow(buf, 3, 40), "└") {
 		t.Errorf("shallow hit, expanded folder and indented child: %q %q %q", PlainRow(buf, 2, 40), PlainRow(buf, 3, 40), PlainRow(buf, 4, 40))
 	}
 	for _, step := range []struct {

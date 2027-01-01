@@ -47,8 +47,8 @@ type Segment struct {
 
 // Projection is the footer's two groups. A group is either a pill strip (every
 // segment a Pill) or a plain text row; the separator between segments follows
-// the group's kind, so the two never mix inside one group: pills abut their
-// neighbours and plain segments keep the dotted separator.
+// the group's kind, so the two never mix inside one group: pills have a blank
+// column between them and plain segments keep the dotted separator.
 type Projection struct {
 	Left  []Segment
 	Right []Segment
@@ -217,7 +217,7 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 	// the primary action at the edge instead of appending a second More.
 	if hasPills(s.projection.Right) && len(right) < len(s.projection.Right) && !slices.ContainsFunc(right, func(s Segment) bool { return s.Action == "footer-more" }) {
 		more := Segment{Text: "More", FillRole: ui.ColorMuted, Pill: true, Action: "footer-more", Priority: 0}
-		budget := max(0, rightBudget-rendering.VisibleWidth(more.Text)-2)
+		budget := max(0, rightBudget-segmentWidth(more)-2-rendering.VisibleWidth(rightSeparator))
 		s.ranked = append(s.ranked[:0], s.projection.Right...)
 		ranked := s.ranked
 		for index := range ranked {
@@ -240,7 +240,7 @@ func (s *Screen) layoutStrip(ctx ui.LayoutContext, width int) {
 				s.overflow = append(s.overflow, segment)
 			}
 		}
-		if rightBudget >= rendering.VisibleWidth(more.Text)+1 {
+		if rightBudget >= segmentWidth(more)+2 {
 			right = append(right, more)
 		}
 	}
@@ -347,11 +347,11 @@ func dockIcon(segment Segment) string {
 	return segment.Text
 }
 
-// groupSeparator keeps the pill strip contiguous: color changes are the only
-// boundaries. Plain guidance segments keep their dotted separator.
+// groupSeparator budgets a real gap for separate actions in both shape modes.
+// A separator is never part of a button's hit target.
 func groupSeparator(segments []Segment) string {
 	if hasPills(segments) {
-		return ""
+		return " "
 	}
 	return " · "
 }
@@ -508,7 +508,7 @@ func keptPillsWidth(segments []Segment, separator string) int {
 	if count == 0 {
 		return 0
 	}
-	return width + rendering.VisibleWidth("More") + 2
+	return width + rendering.VisibleWidth(separator) + rendering.VisibleWidth("More") + 2
 }
 
 func segmentsWidth(segments []Segment, separator string) int {

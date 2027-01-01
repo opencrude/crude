@@ -85,7 +85,7 @@ func (s *Snackbar) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	}
 	ink, behind := s.tokens.Color(ColorFg), s.tokens.Color(ColorBg)
 	fill := floatingBarFill(s.tokens)
-	PaintRoundedRect(buf, ox, oy, r, fill, behind)
+	PaintRoundedRect(buf, ox, oy, r, fill, behind, s.tokens)
 	lines := snackbarLines(s.text, r.W)
 	top := oy + r.Y + max(0, (r.H-len(lines))/2)
 	for i, line := range lines {

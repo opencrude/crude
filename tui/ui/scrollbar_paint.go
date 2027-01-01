@@ -12,7 +12,7 @@ import (
 // round ends. Else a thumb is a heavy line; both lines of Unicode stand in the
 // middle of their cell, so the thumb lies on its track.
 func scrollbarGlyph(tokens *TokenSet, horizontal, emphasized bool, pos, top, length int) (rune, bool) {
-	crude := tokens.CrudeFont()
+	crude := tokens.Curves() && tokens.CrudeFont()
 	if pos >= top && pos < top+length {
 		switch {
 		case crude:

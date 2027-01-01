@@ -234,6 +234,7 @@ func TestScrollbarOverviewSharesThumbCaptureAndPaint(t *testing.T) {
 // horizontal one lies on the track of the same font.
 func TestScrollbarThumbHasRoundEndsInCrudeFont(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Shapes = theme.RasterCurves
 	th.Tree.Config.UseCrudeFont = new(true)
 	tokens := NewTokenSet(th)
 	for _, direction := range []Direction{Vertical, Horizontal} {

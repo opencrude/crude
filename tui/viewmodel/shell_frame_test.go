@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi/kitty"
 
 	"crude/tui/cell"
+	"crude/tui/fileicons"
 	"crude/tui/rendering"
 	"crude/tui/screens/termdock"
 	"crude/tui/surface"
@@ -54,17 +55,20 @@ func TestPanelsStandOnTheFrame(t *testing.T) {
 	if main.X+main.W != app.width-app.agentRailWidth() || app.agentRailWidth() == 0 {
 		t.Errorf("the panel ends at %d of %d", main.X+main.W, app.width)
 	}
-	for _, at := range []struct {
-		x, y  int
-		glyph rune
-	}{{main.X, main.Y - 1, '▗'}, {main.X + 5, main.Y - 1, '▄'}, {main.X + main.W - 1, main.Y - 1, '▖'}, {main.X, main.Y + main.H, '▝'}, {main.X + main.W - 1, main.Y + main.H, '▘'}} {
-		if c := app.shellCell(at.x, at.y); c.Char != at.glyph || !c.FG.Equal(page) || !c.BG.Equal(frame) {
-			t.Errorf("edge at %d,%d = %q %v on %v, want %q", at.x, at.y, c.Char, c.FG, c.BG, at.glyph)
+	// A font with icons does not establish support for curves. Each end
+	// must use exactly the same straight fill as the inner cells of its row.
+	for _, y := range []int{main.Y - 1, main.Y + main.H} {
+		mid := app.shellCell(main.X+5, y)
+		for _, x := range []int{main.X, main.X + main.W - 1} {
+			c := app.shellCell(x, y)
+			if c.Char != '▄' || !c.FG.Equal(mid.FG) || !c.BG.Equal(mid.BG) {
+				t.Errorf("uneven edge at %d,%d = %q", x, y, c.Char)
+			}
 		}
 	}
 }
 
-// Without the icon font a terminal can lack quarter blocks, and with 16 colors
+// A terminal without graphics uses straight edges, and with 16 colors
 // or none it shows the page and the frame alike. The shell stays readable.
 func TestFrameInSimpleTerminals(t *testing.T) {
 	app := frameApp(t, false)
@@ -90,12 +94,12 @@ func TestFrameInSimpleTerminals(t *testing.T) {
 		window := app.windowManager.StackedWindows()[0]
 		return window.ContentSurface().Buffer().Get(0, 0).Char
 	}
-	if got := corner(); got != '╭' {
+	if got := corner(); got != '┌' {
 		t.Errorf("a window has no border in 16 colors: %q", got)
 	}
 	app.Update(tea.ColorProfileMsg{Profile: colorprofile.TrueColor})
 	app.View()
-	if app.rootHost.Tokens().Lines() || corner() == '╭' {
+	if app.rootHost.Tokens().Lines() || corner() == '┌' {
 		t.Errorf("true color keeps the lines: %q", corner())
 	}
 }
@@ -308,6 +312,7 @@ func TestSelectionShowsWithoutColor(t *testing.T) {
 // The round ends of the footer buttons stand alone where their fill does not
 // show, as they did with the icon font and NO_COLOR.
 func TestFooterHasNoLooseEndsWithoutColor(t *testing.T) {
+	t.Setenv("TMUX", "")
 	app := frameApp(t, true)
 	ends := func() int {
 		n := 0
@@ -318,12 +323,86 @@ func TestFooterHasNoLooseEndsWithoutColor(t *testing.T) {
 		}
 		return n
 	}
+	if ends() != 0 {
+		t.Fatal("icon support alone rounded buttons")
+	}
+	app.Update(uv.PrimaryDeviceAttributesEvent{61, 4, 28})
+	app.Update(uv.CellSizeEvent{Width: 10, Height: 20})
+	app.View()
 	if ends() == 0 {
-		t.Fatal("the footer has no round buttons in true color")
+		t.Fatal("the footer has no round buttons after graphics negotiation")
 	}
 	app.Update(tea.ColorProfileMsg{Profile: colorprofile.Ascii})
 	app.View()
 	if got := ends(); got != 0 {
 		t.Fatalf("%d footer buttons keep their ends without color", got)
+	}
+}
+
+func TestSquareCornersUntilGraphicsAreConfirmed(t *testing.T) {
+	t.Setenv("TMUX", "")
+	app := frameApp(t, true)
+	th := *app.Theme
+	th.Tree.Config.UseCrudeFont = new(true)
+	app.applyTheme(&th)
+	app.toggleWorkspacePanel(termdock.PanelGit)
+	app.toggleCommandPalette()
+	app.View()
+	square := func() {
+		t.Helper()
+		app.View()
+		check := func(buf *surface.CellBuffer) {
+			t.Helper()
+			for y := range buf.Height() {
+				for _, c := range buf.Row(y) {
+					if strings.ContainsRune("╭╮╰╯◖◗▗▖▝▘▟▙▜▛\ue0b6\ue0b4", c.Char) || c.Char == fileicons.GapStart || c.Char == fileicons.GapEnd || c.Char >= fileicons.RowCorner(false, true, true) && c.Char <= fileicons.RowCorner(true, false, true) {
+						t.Fatalf("unconfirmed curve or step: %U on row %d", c.Char, y)
+					}
+				}
+			}
+		}
+		check(app.mainSurf.Buffer())
+		check(app.windowManager.StackedWindows()[0].ContentSurface().Buffer())
+	}
+	square()
+	app.Update(uv.PrimaryDeviceAttributesEvent{61, 4, 28})
+	square()
+	app.Update(uv.CellSizeEvent{Width: 10, Height: 20})
+	app.View()
+	if !app.rootHost.Tokens().Curves() {
+		t.Fatal("did not enable curves with a measured graphics terminal")
+	}
+	if host := windowContentHost(app.windowManager.StackedWindows()[0]); host == nil || !host.Tokens().Curves() {
+		t.Fatal("open window missed graphics reply")
+	}
+	preset := app.Theme.Name
+	app.ApplyThemePreset(preset)
+	if !app.rootHost.Tokens().Curves() {
+		t.Fatal("preset switch discarded graphics")
+	}
+	app.Update(uv.CellSizeEvent{Width: 129, Height: 20})
+	square()
+	app.Update(uv.CellSizeEvent{Width: 10, Height: 20})
+	app.View()
+	app.Update(tea.ResumeMsg{})
+	square()
+	if len(app.images.frame) != 0 || app.rootHost.Tokens().Curves() {
+		t.Fatal("stale curve placement after resume")
+	}
+}
+
+func TestAttachedProgramProbesAfterPreLayout(t *testing.T) {
+	app := frameApp(t, true)
+	first := app.terminals.images.probeID
+	app.SetProgram(tea.NewProgram(app))
+	defer app.SetProgram(nil)
+	_, cmd := app.Update(tea.WindowSizeMsg{Width: 120, Height: 34})
+	if cmd == nil || app.terminals.images.probeID == first || !app.terminals.images.started {
+		t.Fatal("pre-attachment size swallowed the terminal probe")
+	}
+	id := app.terminals.images.probeID
+	app.Update(tea.WindowSizeMsg{Width: 53, Height: 18})
+	if app.terminals.images.probeID != id {
+		t.Fatal("resize restarted negotiation")
 	}
 }

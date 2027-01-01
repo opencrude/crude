@@ -56,12 +56,12 @@ fills. They mark a control or a state, not a window.
   than seven rows has the title on its edge. `PopoverHeight` and `HeightFor` give
   the height that shows all rows; never add two to a number of rows.
 - **Corners.** `App.roundWindows` takes them off the painted window. A terminal
-  that shows pictures gets a curve, another one with the icon font a step, and
-  every other one a square corner. The corner cell keeps the color below it.
+  with graphics gets a curve once its picture is ready. Otherwise the window
+  keeps the straight edge. The icon font alone never enables curves.
 - **Rows.** `roundRows` gives the filled rows of a window's list round ends in
   the blank cells of its inset.
-- **Lines.** `theme.Theme.Lines` draws a rounded border instead.
-  `App.applyLines` sets it in a terminal with 16 colors or none, where two close
+- **Lines.** `theme.Theme.Lines` draws a square border instead.
+  `App.refreshDisplayTheme` sets it in a terminal with 16 colors or none, where two close
   fills look the same. `App.showSelectionWithoutColor` reverses the selected
   cells of the finished frame there. Never test for a terminal's name.
 
@@ -203,7 +203,7 @@ strip's rule, with no blank row between them. Full contract:
 
 ## Buttons
 
-- **A text button is a chip:** a fill with round ends, in the four columns that
+- **A text button is a chip:** a fill with [adaptive ends](design-language.md#shapes-follow-the-renderer), in the four columns that
   brackets take. `TokenSet.Chips` decides it. Without the icon font, with few
   colors and in a theme with lines the same button has brackets, so no layout
   changes.

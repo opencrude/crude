@@ -194,7 +194,7 @@ func (a *Agent) completeStreamWithOptions(
 	}
 	// Project the mode at the same request boundary as model/effort. Never
 	// persist it as user input or leave it on a later non-Persistent route.
-	if !requestOptions.compaction && a.Provider.ProtocolID() == "codex" && a.Provider.ThinkingEffort() == provider.PersistentEffort && len(msgs) > 0 && msgs[0].Role == "system" {
+	if !requestOptions.compaction && a.Persistent && a.Provider.HasModelAPI() && len(msgs) > 0 && msgs[0].Role == "system" {
 		msgs = append([]provider.ChatMessage(nil), msgs...)
 		msgs[0].Content = provider.TextContent(msgs[0].ContentString() + "\n" + rootprompt.Persistent)
 	}

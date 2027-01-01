@@ -35,15 +35,12 @@ func TestVividStripFillsAndHitTargetsAcrossThemes(t *testing.T) {
 				if len(screen.Children()) != len(segments) {
 					t.Fatalf("got %d targets, want %d", len(screen.Children()), len(segments))
 				}
-				previous := cell.NoColor
 				for index, segment := range segments {
 					hit, ok := screen.SegmentBounds(segment.Action)
 					if !ok || hit.Empty() {
 						t.Fatalf("missing mounted target: %s", segment.Text)
 					}
-					fg, _ := tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
-					bg := tokens.StatusStripFillBeside(segment.FillRole, segment.Active, segment.Attention, previous)
-					previous = bg
+					fg, bg := tokens.StatusStripColors(segment.FillRole, segment.Active, segment.Attention)
 					attr := cell.Attrs(0)
 					if segment.Active {
 						attr = cell.AttrBold
@@ -63,8 +60,8 @@ func TestVividStripFillsAndHitTargetsAcrossThemes(t *testing.T) {
 					}
 					if index > 0 {
 						previous, _ := screen.SegmentBounds(segments[index-1].Action)
-						if previous.X+previous.W != hit.X {
-							t.Fatal("strip contains a gap between controls")
+						if previous.X+previous.W+1 != hit.X {
+							t.Fatal("expected one blank column between controls")
 						}
 						if buf.Get(hit.X-1, 1).BG.Equal(buf.Get(hit.X, 1).BG) {
 							t.Fatal("neighboring colors do not define a boundary")
@@ -145,12 +142,10 @@ func TestThemeSwitchRecolorsMountedPillsWithoutMovingThem(t *testing.T) {
 	light := theme.DefaultLight()
 	host.SetTheme(light)
 	host.Paint(buf)
-	previous := cell.NoColor
 	for _, s := range segments {
 		b, ok := screen.SegmentBounds(s.Action)
 		got := buf.Get(b.X, 1).BG
-		want := ui.NewTokenSet(light).StatusStripFillBeside(s.FillRole, false, false, previous)
-		previous = want
+		_, want := ui.NewTokenSet(light).StatusStripColors(s.FillRole, false, false)
 		if !ok || b != bounds[s.Action] || got.Equal(before[s.Action]) || !got.Equal(want) {
 			t.Fatalf("%s did not adopt the new theme at the same bounds: %+v %+v", s.Action, b, got)
 		}

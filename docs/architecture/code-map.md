@@ -207,7 +207,7 @@ them, are in [code layout](../reference/code-layout.md).
 | `tui/fileicons/` | File-type glyph catalogue and terminal font preference. Tree rows and native file labels share the same lookups, without filesystem reads. |
 | `tui/screens/agentrail/` | Right-hand rail of the agent programs and of the accounts with a plan. Shows a logo or initial and an overflow button. `tui/viewmodel/agent_rail.go` supplies accounts, visibility and actions. This is separate from the Agents list on the left. |
 | `tui/screens/settingspages/` | Settings pages. |
-| `tui/screens/remotes/` | The Remote guides: **Add a computer** (pairing link and comparison) and **Use my phone** (link, QR code and requests). `tui/viewmodel/remote_guide.go` mounts the window; `remotes.go` and `remote_host.go` own the decisions in both the window and the compact page. |
+| `tui/screens/remotes/` | The Remote guides: **Add a computer** (pairing link and comparison) and **Pair a device** (link, QR code and requests). `tui/viewmodel/remote_guide.go` mounts the window; `remotes.go` and `remote_host.go` own the decisions in both the window and the compact page. |
 | `tui/window/`, `tui/wm/` | Main-pane tab groups and split tree; floating window manager. |
 | `tui/cell/`, `tui/surface/`, `tui/compositor/` | Cells, surfaces and compositing ([compositing engine](compositing-engine.md)). |
 | `tui/rendering/` | Width profile, Markdown, syntax styles, ANSI bridging. |

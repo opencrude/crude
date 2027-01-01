@@ -479,7 +479,7 @@ or gain local rights.
 The **Remote** sidebar is the shell-host connection manager, independent of
 the selected core's settings. HTTPS pairing is the only way to reach another
 computer; there is no SSH carrier, install helper or command-line remote flag.
-Search is first. **Add a computer** and **Use my phone** open separate
+Search is first. **Add a computer** and **Pair a device** open separate
 windows on a wide screen. On a narrow screen or phone, each opens a page
 in place of the computer list. Esc or Back returns to the list.
 
@@ -496,14 +496,14 @@ in place of the computer list. Esc or Back returns to the list.
   A saved connection takes the name that the paired computer gives itself
   (`Welcome.ComputerName`), or else the host of its address. A second one is
   `laptop 2`. **Pair again…** keeps the name.
-- **Use my phone**: on the local computer, scan the code or choose **Copy
+- **Pair a device**: on the local computer, scan the code or choose **Copy
   link**. If Crude asks to let other devices connect, **Allow** turns on
   remote access. The pairing window lasts five minutes. **Next device**
   changes both the pictures and the request that the buttons answer. A new
   request starts with neither answer selected. Tab goes to **They match**.
   A single watch follows the host revision. Expiry, approval and cancellation
   do not restart pairing.
-- Closing **Use my phone** or leaving its page gives you two seconds to
+- Closing **Pair a device** or leaving its page gives you two seconds to
   return to the same request and deadline. Then Crude closes only the
   pairing window this shell opened. It also releases that window when the
   owning session ends. Viewing a window opened in Settings or another shell

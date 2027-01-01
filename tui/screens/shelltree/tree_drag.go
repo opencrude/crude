@@ -208,7 +208,7 @@ func (v *fileTreeView) handlePointer(ctx ui.EventContext, evt ui.Event) (ui.Even
 			v.tree.CancelPointerCapture()
 			p.dragging = true
 			p.sources = map[string]bool{}
-			paths, _ := s.ActionPaths(p.path)
+			paths := s.ActionPaths(p.path)
 			for _, path := range paths {
 				p.sources[path] = true
 				folder := s.DisplayedFolder(path)

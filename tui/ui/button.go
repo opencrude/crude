@@ -244,15 +244,15 @@ func (b *Button) paintTouch(buf *surface.CellBuffer, originX, originY int, r Rec
 		}
 		return
 	}
-	PaintTouchControl(buf, originX, originY, r, b.label, fill, ink, behind, attr)
+	PaintTouchControl(buf, originX, originY, r, b.label, fill, ink, behind, attr, tokens)
 }
 
 // PaintTouchControl draws a touch control in r: a rounded fill on behind
 // with label centred on its middle row, keeping the touch padding when the
 // label fits. Buttons and toggles share it, so every touch control has one
 // shape.
-func PaintTouchControl(buf *surface.CellBuffer, originX, originY int, r Rect, label string, fill, ink, behind cell.Color, attr cell.Attrs) {
-	PaintRoundedRect(buf, originX, originY, r, fill, behind)
+func PaintTouchControl(buf *surface.CellBuffer, originX, originY int, r Rect, label string, fill, ink, behind cell.Color, attr cell.Attrs, tokens *TokenSet) {
+	PaintRoundedRect(buf, originX, originY, r, fill, behind, tokens)
 	pad := 1
 	if r.W >= TouchButtonWidth(label) {
 		pad = PhoneButtonPad

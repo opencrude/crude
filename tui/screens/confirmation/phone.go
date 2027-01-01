@@ -178,7 +178,7 @@ func (s *Screen) paintPhone(buf *surface.CellBuffer, ox, oy int) {
 		buf.WriteString(x, y, risk, s.tokens.Color(riskColor(s.details.Risk)), bg, 0)
 	}
 	if !s.phone.box.Empty() {
-		ui.PaintRoundedRect(buf, ox+r.X, oy+r.Y, s.phone.box, ui.FilterSurface(s.tokens), bg)
+		ui.PaintRoundedRect(buf, ox+r.X, oy+r.Y, s.phone.box, ui.FilterSurface(s.tokens), bg, s.tokens)
 	}
 }
 

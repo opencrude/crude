@@ -79,7 +79,7 @@ func (s *Storage) paintPhone(p pen, now time.Time) {
 		p.text(0, 1, p.width, "Measured "+ui.RelativeAge(s.data.Read, now), ui.ColorMuted, 0)
 	}
 	p.lead(0, 0, 1)
-	s.paintShares(p, phoneStorageBar, true)
+	s.paintShares(p, phoneStorageBar, s.tokens.ShapeCells())
 	for _, c := range report.Categories {
 		rows, ok := s.rows[c.ID]
 		if !ok {

@@ -119,19 +119,39 @@ func (m *App) ApplyThemePreset(preset string) {
 	th := ui.ThemeFromPreset(preset)
 	m.applyThemeFrame(th)
 	th.Lines = th.Lines || m.terminals.images.fewColors
+	th.Shapes = m.shapeMode()
 	m.applyTheme(th)
 }
 
-// applyLines draws the panels and windows with lines in a terminal whose colors
-// cannot tell their fills apart, and without them in every other.
-func (m *App) applyLines() {
+// shapeMode translates the renderer's capabilities once. Neither the font,
+// the pointing device nor the terminal name establishes graphics support.
+func (m *App) shapeMode() theme.ShapeMode {
+	if m.viewer.hosted != nil && m.viewer.hosted.ShapeCells {
+		return theme.ShapeCells
+	}
+	if m.terminalGraphics().CanDrawCurves() {
+		return theme.RasterCurves
+	}
+	return theme.SquareShapes
+}
+
+// refreshDisplayTheme publishes paint changes to mounted and retained hosts
+// together. Repeated size and capability replies do not rebuild the theme.
+func (m *App) refreshDisplayTheme() {
 	if m.Theme == nil {
 		return
 	}
-	th := *m.Theme
-	if th.Lines = m.terminals.images.fewColors || theme.FromPreset(th.Name).Lines; th.Lines != m.Theme.Lines {
-		m.applyTheme(&th)
+	shapes := m.shapeMode()
+	lines := m.terminals.images.fewColors
+	if !lines && m.Theme.Lines {
+		lines = theme.FromPreset(m.Theme.Name).Lines
 	}
+	if m.Theme.Shapes == shapes && m.Theme.Lines == lines {
+		return
+	}
+	th := *m.Theme
+	th.Lines, th.Shapes = lines, shapes
+	m.applyTheme(&th)
 }
 
 func (m *App) applyTheme(th *theme.Theme) {

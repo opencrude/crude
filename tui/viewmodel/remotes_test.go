@@ -228,7 +228,7 @@ func TestRemoteStartsOpenExclusivePages(t *testing.T) {
 	app.SetRemoteManager(&fakeRemoteManager{}, remoteconn.Local)
 	runAppCommand(t, app, app.OpenRemotes())
 	starts := app.remoteStarts()
-	if len(starts) != 2 || starts[0].Label != "Add a computer" || starts[1].Label != "Use my phone" || app.remotes.open != "" || app.remotePage() != nil || app.remotes.guide != nil || len(remoteItems(app)) == 0 {
+	if len(starts) != 2 || starts[0].Label != "Add a computer" || starts[1].Label != "Pair a device" || app.remotes.open != "" || app.remotePage() != nil || app.remotes.guide != nil || len(remoteItems(app)) == 0 {
 		t.Fatalf("connection list and starts: %+v", starts)
 	}
 	for i, page := range []string{remotePageAdd, remotePagePair} {
@@ -281,7 +281,7 @@ func TestRemotesInlinePairingJourney(t *testing.T) {
 	}
 	app.paintShellFrame()
 	screen := ansi.Strip(app.View().RenderContent())
-	for _, text := range []string{"They match", "They don't match", "guitar"} {
+	for _, text := range []string{"They match", "Do not pair", "guitar"} {
 		if !strings.Contains(screen, text) {
 			t.Fatalf("the comparison does not show %q:\n%s", text, screen)
 		}

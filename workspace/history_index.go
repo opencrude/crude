@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -57,10 +58,17 @@ func (h HistoryDiscovery) catalog(inspect bool) *sessionimport.Catalog {
 	return c
 }
 
+// Read-only shells and embedded workspaces can exist before an index is
+// attached. Never construct a catalog or scan the host on their behalf.
+var errHistoryUnavailable = errors.New("chat history is not available. Reopen the workspace and try again")
+
 // Refresh scans only the enabled roots, leaving the shared cache alone when off.
 func (h HistoryDiscovery) Refresh(ctx context.Context) (sessionimport.RefreshResult, error) {
 	if !h.settings.EnabledValue() {
 		return sessionimport.RefreshResult{}, ctx.Err()
+	}
+	if h.index == nil {
+		return sessionimport.RefreshResult{}, errHistoryUnavailable
 	}
 	return h.index.Refresh(ctx, h.catalog(true))
 }
@@ -69,6 +77,9 @@ func (h HistoryDiscovery) Refresh(ctx context.Context) (sessionimport.RefreshRes
 func (h HistoryDiscovery) Browse(ctx context.Context, q sessionimport.Query) (sessionimport.IndexPage, error) {
 	if !h.settings.EnabledValue() {
 		return sessionimport.IndexPage{}, ctx.Err()
+	}
+	if h.index == nil {
+		return sessionimport.IndexPage{}, errHistoryUnavailable
 	}
 	page, err := h.index.BrowseFor(ctx, h.catalog(false), q)
 	if err == nil && h.dir != "" && len(page.Entries) > 0 {
@@ -82,6 +93,9 @@ func (h HistoryDiscovery) Browse(ctx context.Context, q sessionimport.Query) (se
 func (h HistoryDiscovery) Folders(ctx context.Context, q sessionimport.Query) (sessionimport.FolderPage, error) {
 	if !h.settings.EnabledValue() {
 		return sessionimport.FolderPage{}, ctx.Err()
+	}
+	if h.index == nil {
+		return sessionimport.FolderPage{}, errHistoryUnavailable
 	}
 	page, err := h.index.FoldersFor(ctx, h.catalog(false), q)
 	for i, folder := range page.Folders {

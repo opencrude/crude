@@ -2,7 +2,6 @@ package filepicker
 
 import (
 	"crude/tui/filetree"
-	"crude/tui/ui"
 )
 
 const asyncDirectoryLoadingText = "Loading…"
@@ -23,7 +22,7 @@ type pickerSnapshot struct {
 	entries       []Entry
 	searchActive  bool
 	searchQuery   string
-	rankedRows    []ui.TreeItem
+	rows          filetree.RowProjection
 	searchLimited bool
 	filter        string
 	selected      map[string]bool
@@ -195,7 +194,7 @@ func (s *Screen) currentSnapshot() pickerSnapshot {
 		current: s.current, model: s.model, filter: filter,
 		browseModel: s.browseModel, entries: append([]Entry(nil), s.entries...),
 		searchActive: s.searchActive, searchQuery: s.searchQuery,
-		rankedRows: s.rankedRows, searchLimited: s.searchLimited,
+		rows: s.rows, searchLimited: s.searchLimited,
 		selected: cloneSelected(s.selected),
 	}
 }
@@ -208,7 +207,7 @@ func (s *Screen) restoreSnapshot(snapshot pickerSnapshot) {
 	s.entries = append(s.entries[:0], snapshot.entries...)
 	s.searchActive = snapshot.searchActive
 	s.searchQuery = snapshot.searchQuery
-	s.rankedRows, s.searchLimited = snapshot.rankedRows, snapshot.searchLimited
+	s.rows, s.searchLimited = snapshot.rows, snapshot.searchLimited
 	s.selected = cloneSelected(snapshot.selected)
 	if s.model != nil {
 		s.configureModel()

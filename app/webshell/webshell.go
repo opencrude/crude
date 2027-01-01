@@ -50,7 +50,7 @@ func Open(ctx context.Context, in io.Reader, out io.Writer, env []string) (*Host
 	}
 	input := hostterm.NewInput()
 	// The page draws with the font it ships, which has the Nerd Font icons.
-	h.Terminal = &hostterm.Terminal{Input: input, Output: h.out.OutputWriter(), Env: env, Cols: size.Cols, Rows: size.Rows, Context: ctx, NerdFont: true}
+	h.Terminal = &hostterm.Terminal{Input: input, Output: h.out.OutputWriter(), Env: env, Cols: size.Cols, Rows: size.Rows, Context: ctx, NerdFont: true, ShapeCells: true}
 	// The shell asks for the on-screen keyboard when the person taps into
 	// text and puts it away when the focus leaves text.
 	h.Terminal.Keyboard = func(mode byte) { _ = h.out.Write(termstream.KindKeyboard, []byte{mode}) }

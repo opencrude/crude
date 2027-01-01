@@ -211,7 +211,10 @@ func (s *Session) saveSettingsLocked(tuiSettings setting.Settings) error {
 			root = "root/" + newCfg.SelectedAgent
 		}
 		a, err := newCfg.resolveAccount(mainCat.AccountID)
-		if key != root || err != nil || !provider.IsCodexAccount(a) || override.PersistentFor != provider.PersistentRoute(mainCat.AccountID, mainCat.Model) || !provider.CachedTierRoster(a)[mainCat.Model].Persistent {
+		if key != root || err != nil || !a.HasModelAPI() || override.PersistentFor != provider.PersistentRoute(mainCat.AccountID, mainCat.Model) {
+			return errors.New("choose a model account before you turn on Persistent mode")
+		}
+		if provider.IsCodexAccount(a) && !provider.CachedTierRoster(a)[mainCat.Model].Persistent {
 			return errors.New("refresh the model list and select a model that supports Persistent mode")
 		}
 	}

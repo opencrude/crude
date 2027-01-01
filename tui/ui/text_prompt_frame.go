@@ -144,7 +144,7 @@ func (b *fieldBox) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 	fill := fieldFill(b.tokens, ColorPopupBg, true)
 	b.field.SetBackgroundColor(fill)
 	if b.touch {
-		PaintRoundedRect(buf, ox, oy, r, fill, b.tokens.Color(ColorPopupBg))
+		PaintRoundedRect(buf, ox, oy, r, fill, b.tokens.Color(ColorPopupBg), b.tokens)
 		return
 	}
 	if r.H == 1 && b.tokens.Chips() {

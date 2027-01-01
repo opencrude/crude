@@ -327,7 +327,7 @@ around them. A phone gives its whole screen to one page and has no frame.
   progress glows in the row below the panels, where its rule was.
 - Corners are pictures of one cell (`cornerImage`), prepared by the picture
   workers. Until one is ready, and in a terminal without pictures, the corner is
-  a quarter block; without the icon font it is square.
+  square. See [shapes follow the renderer](../reference/design-language.md#shapes-follow-the-renderer).
 - With 16 colors or none (`framed` is false) nothing of this runs. The header and
   footer rules, the dividers and `Host.joinLines`, which joins them, stay.
 - `View.BackgroundColor` gives the frame color to the space around the grid. A

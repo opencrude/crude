@@ -995,10 +995,16 @@ func (s *Screen) isCorrected(job Job) bool {
 	return job.Command != "" && !job.EndedAt.IsZero() && !s.corrected[commandKey(job)].Before(job.EndedAt)
 }
 
+// Expired reports whether the finished row has passed its display period.
+// The command and its output are retained independently by the command owner.
+func Expired(status string, endedAt, now time.Time) bool {
+	return status != "running" && !endedAt.IsZero() && now.Sub(endedAt) > completedRetention
+}
+
 func (s *Screen) visibleJobs(now time.Time) []Job {
 	visible := make([]Job, 0, len(s.jobs))
 	for _, job := range s.jobs {
-		if job.Status != "running" && !job.EndedAt.IsZero() && now.Sub(job.EndedAt) > completedRetention {
+		if Expired(job.Status, job.EndedAt, now) {
 			continue
 		}
 		visible = append(visible, job)

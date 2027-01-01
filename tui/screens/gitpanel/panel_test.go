@@ -489,7 +489,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 	for _, width := range []int{120, 60} {
 		host.Resize(width, 18)
 		text := repaint(host, width, 18)
-		for _, want := range []string{"╭●╮  Merge topic", "├●│  Main change", "│ ├● Topic change", "╰●╯  Base"} {
+		for _, want := range []string{"┌●┐  Merge topic", "├●│  Main change", "│ ├● Topic change", "└●┘  Base"} {
 			if !strings.Contains(text, want) {
 				t.Fatalf("missing graph row %q at width %d:\n%s", want, width, text)
 			}
@@ -500,7 +500,7 @@ func TestHistoryGraphJoinsLoadedParentsWithoutMovingSelection(t *testing.T) {
 	}
 	filtered := []gitrepo.LogEntry{entries[0], entries[3]}
 	panel.SetLog(filtered, PrepareHistoryGraph(filtered), "Filtered", false)
-	if text := repaint(host, 60, 18); strings.Contains(text, "╭●") || !strings.Contains(text, "●  Merge topic") {
+	if text := repaint(host, 60, 18); strings.Contains(text, "┌●") || !strings.Contains(text, "●  Merge topic") {
 		t.Fatalf("filtered graph invented an edge:\n%s", text)
 	}
 }

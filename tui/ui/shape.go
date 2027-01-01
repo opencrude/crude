@@ -24,13 +24,15 @@ const (
 	dropRight = '\ue0b4'
 )
 
+func (ts *TokenSet) roundDrops() bool { return ts.Curves() && ts.NerdFont() }
+
 // paintEnd draws one end of a fill at x, y. top and bottom are the corners that a
 // place rounds there.
 func (s shape) paintEnd(buf *surface.CellBuffer, x, y int, right, top, bottom bool, fill, behind cell.Color, tokens *TokenSet) {
 	c := cell.BlankCell(fill)
 	switch {
-	case !tokens.Chips() && (s == shapePlace || !tokens.NerdFont() || fill.IsDefault() || fill.Equal(behind)):
-		// Few colors: the ends of a drop close the fill that it has.
+	case !tokens.roundDrops():
+		// The end is part of the fill. Do not lose its padding or icon support.
 	case s == shapeDrop && right:
 		c = cell.NewCell(dropRight, fill, behind, 0)
 	case s == shapeDrop:

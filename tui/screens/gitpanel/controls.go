@@ -177,7 +177,7 @@ func (box *messageBox) fill(tokens *ui.TokenSet) cell.Color {
 func (box *messageBox) Paint(buf *surface.CellBuffer, originX, originY int, ctx ui.PaintContext) {
 	if box.field && box.owner.tokens != nil {
 		tokens := box.owner.tokens
-		ui.PaintRoundedRect(buf, originX, originY, box.Bounds(), tokens.Color(ui.ColorPopupSubtleBg), tokens.Color(ui.ColorBg))
+		ui.PaintRoundedRect(buf, originX, originY, box.Bounds(), tokens.Color(ui.ColorPopupSubtleBg), tokens.Color(ui.ColorBg), tokens)
 	}
 	if tokens := box.owner.tokens; box.pad > 0 && tokens != nil {
 		r := box.Bounds()

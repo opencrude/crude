@@ -87,7 +87,7 @@ func TestConnectionsSidebarContextMenuTargetsClickedConnection(t *testing.T) {
 				t.Fatal("Connections panel is not mounted")
 			}
 			panel := app.buildActivityRegionContextMenu(tea.Mouse{X: pane.X + 1, Y: pane.Y})
-			for _, label := range []string{"Add a computer", "Use my phone", "Refresh"} {
+			for _, label := range []string{"Add a computer", "Pair a device", "Refresh"} {
 				if item := menuItem(t, panel, label); item.Disabled || item.Action == nil {
 					t.Fatalf("panel action %q unavailable", label)
 				}
@@ -199,7 +199,7 @@ func TestConnectionsRailMenuHasOnlyEffectiveNavigation(t *testing.T) {
 	app, _ := remoteSidebarFixture(t, 120, 35)
 	menu := app.buildActivityRailContextMenu(activitybar.ViewRemotes)
 	menuItem(t, menu, "Add a computer")
-	menuItem(t, menu, "Use my phone")
+	menuItem(t, menu, "Pair a device")
 	menuItem(t, menu, "Refresh")
 	for _, section := range menu.Sections {
 		for _, item := range section.Items {

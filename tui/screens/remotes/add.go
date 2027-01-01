@@ -73,7 +73,7 @@ type AddConnection struct {
 	code     ui.MatchCode
 	large    bool   // SetLargeText
 	name     string // the computer that is now paired (ShowDone)
-	roomy    bool   // the place holds the way in steps, not in one sentence
+	roomy    bool   // enough space for the full instructions
 	entered  string // the link before the change that is being handled
 	// Layout, in body coordinates.
 	titleRect, codeRect, formRect, textRect, stateRect, barRect ui.Rect
@@ -89,6 +89,7 @@ func NewAddConnection(th *theme.Theme, id ui.ComponentID) *AddConnection {
 	tokens := ui.NewTokenSet(th)
 	a := &AddConnection{Base: ui.NewBase(id), tokens: tokens}
 	a.form = newBodyForm(ui.NewID(id, "form"), tokens)
+	a.form.SetFillWidth(true)
 	a.form.SetChordAction("enter", ActionPair)
 	a.actions = newBodyActions(ui.NewID(id, "actions"), tokens)
 	a.rebuild()
@@ -194,7 +195,7 @@ func (a *AddConnection) Steps() ([]string, int) {
 	case AddDone:
 		step = 2
 	}
-	return []string{"Link", "Same pictures", "Open a folder"}, step
+	return []string{"Connect", "Verify", "Open a folder"}, step
 }
 
 // Scene shows both computers, but not beside the pictures to compare.
@@ -253,7 +254,7 @@ func (a *AddConnection) rebuild() {
 	switch a.phase {
 	case AddIdle, AddConnecting:
 		link := ui.TextFieldState(fieldLink, "Pairing link", a.link, "")
-		link.Placeholder = "https://…#pair=…"
+		link.Placeholder = "Paste the link here"
 		link.Disabled, link.Live = busy, true
 		fields = append(fields, link)
 		if a.offer {
@@ -287,7 +288,7 @@ func (a *AddConnection) rebuild() {
 			ui.ActionBarButton{Label: "Later", Action: ActionClose, Variant: ui.VariantSecondary, Enabled: true})
 	case AddComparing:
 		a.actions.SetButtons(ui.ActionBarButton{Label: "They match", Action: ActionMatch, Variant: ui.VariantPrimary, Enabled: true},
-			ui.ActionBarButton{Label: "They don't match", Action: ActionMismatch, Variant: ui.VariantSecondary, Enabled: true})
+			ui.ActionBarButton{Label: "Do not pair", Action: ActionMismatch, Variant: ui.VariantSecondary, Enabled: true})
 	default:
 		a.actions.SetButtons(ui.ActionBarButton{Label: "Cancel", Action: ActionCancel, Variant: ui.VariantSecondary, Enabled: true})
 	}
@@ -297,18 +298,18 @@ func (a *AddConnection) rebuild() {
 func (a *AddConnection) title() string {
 	switch {
 	case !a.code.Empty():
-		return "Does that computer show the same pictures?"
+		return "Compare the four pictures"
 	case a.phase == AddDone:
 		return "Connected to " + a.name
 	case a.target.ID != "":
 		return "Pair " + a.target.Name + " again"
-	case a.roomy:
-		return "Work on another computer from here"
+	case a.guided():
+		return "On the other computer"
 	}
 	return ""
 }
 
-// guided reports whether the page explains the way to a link in steps. They stay
+// guided reports whether the page has room for the full instructions. They stay
 // when something fails, because the person needs them then.
 func (a *AddConnection) guided() bool { return a.phase == AddIdle && a.roomy }
 
@@ -326,15 +327,15 @@ func (a *AddConnection) text() (string, ui.SemanticColor) {
 	case a.status != "" && !a.guided():
 		return a.state()
 	case a.phase == AddComparing:
-		return "Then choose They match here and there.", ui.ColorMuted
+		return "If all four pictures match in order, choose They match on both computers.", ui.ColorMuted
 	case a.phase == AddWaiting:
-		return "Then choose They match there.", ui.ColorMuted
+		return "If all four pictures match in order, choose They match on the other computer.", ui.ColorMuted
 	case a.phase == AddDone:
-		return "Its files, terminals and chats open here, as if you sat in front of it.", ui.ColorMuted
+		return "Choose a folder to work with its files, terminals and chats.", ui.ColorMuted
 	case a.roomy:
-		return "1  On the other computer, open Crude and choose Remote.\n2  Choose Use my phone, then Copy link.\n3  Paste the link here. Crude goes on by itself.", ui.ColorMuted
+		return "Open Remote in Crude. Select Pair a device, then Copy link.\nKeep that window open while you paste the link here.", ui.ColorMuted
 	}
-	return "On the other computer, open Remote and choose Use my phone. Then copy the link here.", ui.ColorMuted
+	return "On the other computer:\nOpen Remote in Crude.\nSelect Pair a device.\nSelect Copy link.", ui.ColorMuted
 }
 
 // goOn starts to pair when the person pasted a whole link. An address without the
@@ -375,7 +376,7 @@ func (a *AddConnection) blocks(w int) []bodyBlock {
 		problem, _ := a.state()
 		state.h = len(wrapped(problem, w))
 	}
-	if a.guided() || a.phase == AddDone {
+	if a.phase == AddIdle || a.phase == AddDone {
 		return []bodyBlock{title, guide, form, state, code, bar}
 	}
 	return []bodyBlock{title, code, form, guide, state, bar}

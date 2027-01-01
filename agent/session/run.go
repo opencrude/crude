@@ -950,6 +950,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 	s.goalHandoverSource = handoverSource
 	s.goalMu.Unlock()
 	ag := s.newAgent(turnProvider, effectiveCfg.IsMultiAgentEnabled(), activeCfg.ModelModalities)
+	ag.Persistent = effectiveCfg.rootPersistent(activeCfg)
 	ag.WorkDir = executionRoot
 	ag.ToolFn = s.buildToolFnAtRoot(turnProvider, activeCfg.ModelModalities, executionRoot)
 	investigationOwner := worktree.Owner{AgentID: o.ID, RunID: collaborationRun.ID}
@@ -1127,6 +1128,8 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		ag.RetryRouteChanged = changed
 		next := cfg.rootInferenceCategory()
 		if connectionSelection(next) == installed {
+			// A local mode change does not require a new provider.
+			ag.Persistent = cfg.rootPersistent(next)
 			return false
 		}
 		p, err := cfg.providerForCategory(next)
@@ -1135,6 +1138,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 			return false
 		}
 		installed = connectionSelection(next)
+		ag.Persistent = cfg.rootPersistent(next)
 		displayTracker.observeRoute(p)
 		ag.Provider, ag.Model, ag.MaxOutputTokens = p, p.Model, next.ModelMaxOutput
 		ag.MediaReadPolicy = &tools.MediaReadPolicy{Model: p.Model, Standard: p.StandardID(), Modalities: slices.Clone(next.ModelModalities)}
@@ -1351,6 +1355,8 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		activeCfg = category
 		displayTracker.observeRoute(currentProvider)
 		ag.Provider, ag.Model = currentProvider, currentProvider.Model
+		installed = connectionSelection(category)
+		ag.Persistent = current.rootPersistent(category)
 		ag.MaxOutputTokens = category.ModelMaxOutput
 		ag.CompactionProvider = currentCompactionProvider
 		ag.CompactionMaxOutput = currentCompactionCfg.ModelMaxOutput

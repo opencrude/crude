@@ -84,7 +84,7 @@ func TestTopLevelRowsKeepChildConnectors(t *testing.T) {
 	if got := paint(nodes[0]); !strings.HasPrefix(got, "├╴▸pkg") {
 		t.Fatalf("first top-level row %q should connect to the folder without shifting its name", got)
 	}
-	if got := paint(nodes[len(nodes)-1]); !strings.HasPrefix(got, "╰╴main.go") {
+	if got := paint(nodes[len(nodes)-1]); !strings.HasPrefix(got, "└╴main.go") {
 		t.Fatalf("last top-level row %q should connect to the file", got)
 	}
 }
@@ -146,10 +146,10 @@ func TestTreeGuidesFollowVisibleSiblings(t *testing.T) {
 	}
 	check("all", 3, '├', '│')
 	model.SetShowHidden(false)
-	check("hidden file excluded", 2, '╰', ' ')
+	check("hidden file excluded", 2, '└', ' ')
 	model.SetShowHidden(true)
 	model.SetFilter("draft")
-	check("filter excludes next file", 2, '╰', ' ')
+	check("filter excludes next file", 2, '└', ' ')
 	model.SetFilter("")
 	check("filter cleared", 3, '├', '│')
 }
@@ -186,7 +186,7 @@ func TestDeepTreeReclaimsGuideColumnsWithoutFlatteningAncestors(t *testing.T) {
 		if got := rowOf(buf, 0); !strings.Contains(got, item.Name) {
 			t.Fatalf("width %d spent name columns on guides: %q", tc.width, got)
 		}
-		if got := buf.Get(tc.connectorX, 0).Char; got != '╰' || buf.Get(tc.connectorX+1, 0).Char != '╴' {
+		if got := buf.Get(tc.connectorX, 0).Char; got != '└' || buf.Get(tc.connectorX+1, 0).Char != '╴' {
 			t.Fatalf("width %d lost the leaf's depth-%d branch at %d: %q", tc.width, item.Depth, tc.connectorX, rowOf(buf, 0))
 		}
 	}
@@ -227,7 +227,7 @@ func TestTreeBreadcrumbDoesNotClaimAncestorOutsideVisibleBranch(t *testing.T) {
 	buf := surface.NewCellBuffer(36, 1)
 	NewTreeRowPainter(m, nil, PaintConfig{RootRow: true, IndentBaseDepth: context.BaseDepth, ShowIcons: false})(
 		buf, 0, 0, 0, 36, ui.TreeItem{ID: leaf.Path, Label: leaf.Name, Depth: leaf.Depth, Payload: leaf}, ui.TreeRowState{}, ui.NewTokenSet(theme.DefaultDark()))
-	if got := rowOf(buf, 0); !strings.Contains(got, leaf.Name) || buf.Get(2, 0).Char != '╰' {
+	if got := rowOf(buf, 0); !strings.Contains(got, leaf.Name) || buf.Get(2, 0).Char != '└' {
 		t.Fatalf("breadcrumb context did not reclaim ancestor rails without losing local branch: %q", got)
 	}
 	m.SetScrollOffset(3) // leaf, d, other: same a/b ancestry despite scroll.
@@ -291,5 +291,33 @@ func TestBreadcrumbOmitsWorkspaceRoot(t *testing.T) {
 	got := ViewportContext(m, 1).Folders
 	if len(got) != 2 || got[0].Path != sub || got[1].Path != deep || slices.Contains(got, m.Root) {
 		t.Fatalf("viewport must supply only folders below the root: %+v", got)
+	}
+}
+
+func TestRowProjectionFollowsIdentityAndRevision(t *testing.T) {
+	root := t.TempDir()
+	model := NewPickerFileTreeModel(root, false)
+	replace := func(m *Model, name string) {
+		t.Helper()
+		if !m.SetDirectoryEntries(root, []DirectoryEntry{{Path: filepath.Join(root, name), Name: name}}) {
+			t.Fatal("replace directory")
+		}
+	}
+	replace(model, "a.go")
+	old := TreeItems(model)
+	rows := PreparedRows(model, old)
+	model.SetCursorIndex(0)
+	if got, changed := rows.Rows(model); changed || &got[0] != &old[0] {
+		t.Fatal("cursor invalidated worker rows")
+	}
+	replace(model, "b.go")
+	if got, changed := rows.Rows(model); !changed || got[0].Label != "b.go" || old[0].Label != "a.go" {
+		t.Fatal("same-size replacement lost identity")
+	}
+	other := NewPickerFileTreeModel(root, false)
+	replace(other, "c.go")
+	replace(other, "d.go")
+	if got, changed := rows.Rows(other); !changed || got[0].Label != "d.go" {
+		t.Fatal("model replacement reused stale rows")
 	}
 }

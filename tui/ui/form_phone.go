@@ -367,7 +367,7 @@ func (ff *FormField) paintPhoneAction(buf *surface.CellBuffer, x, y int, box Rec
 	case ff.field.Variant == VariantDanger:
 		ink, attr = ff.tokensColor(ColorError, ink), cell.AttrBold
 	}
-	PaintTouchControl(buf, x, y, box, ff.field.Label, fill, ink, bg, attr)
+	PaintTouchControl(buf, x, y, box, ff.field.Label, fill, ink, bg, attr, ff.tokens)
 }
 
 func (ff *FormField) paintPhoneBox(buf *surface.CellBuffer, x, y int, box Rect, ctx PaintContext, muted, bg cell.Color) {
@@ -380,7 +380,7 @@ func (ff *FormField) paintPhoneBox(buf *surface.CellBuffer, x, y int, box Rect, 
 		ff.grid.Paint(buf, x, y, ctx)
 		return
 	}
-	PaintRoundedRect(buf, x, y, box, fill, bg)
+	PaintRoundedRect(buf, x, y, box, fill, bg, ff.tokens)
 	if ff.area != nil {
 		ff.area.SetBackgroundColor(fill)
 		ff.area.Paint(buf, x, y, ctx)
@@ -479,7 +479,7 @@ func (ff *FormField) paintPhoneCard(buf *surface.CellBuffer, originX, originY in
 	surface.Shade(buf, originX, originY, scrim, phoneCardScrim)
 	card := ff.overlay
 	fill, fg, muted := ff.tokensColor(ColorPopupBg, page), ff.tokensColor(ColorFg, cell.NoColor), ff.tokensColor(ColorMuted, cell.NoColor)
-	PaintRoundedRect(buf, x, y, card, fill, page)
+	PaintRoundedRect(buf, x, y, card, fill, page, ff.tokens)
 	line := y + card.Y + 1
 	buf.WriteString(x+phoneBoxPad, line, rendering.TruncateVisual(ff.field.Label, max(0, card.W-2*phoneBoxPad), "…"), fg, fill, cell.AttrBold)
 	for i, text := range ff.phoneCardText(card.W) {

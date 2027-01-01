@@ -3,7 +3,7 @@
 > Status: Current — the lab drives paired HTTPS. Older carrier measurements below are historical.
 
 The lab runs a real Crude host and client in separate containers. The host
-opens **Remote → Use my phone**. Each client enters the pinned HTTPS link in
+opens **Remote → Pair a device**. Each client enters the pinned HTTPS link in
 **Add a computer** and explicitly permits private-file storage inside its
 throwaway home. The runner checks the four pictures on **both** screens against
 the host request before it presses **They match** on the host. It never

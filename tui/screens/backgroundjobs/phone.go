@@ -59,7 +59,7 @@ func (s *Screen) paintPhone(buf *surface.CellBuffer, x, y, frame int, bg cell.Co
 		}
 		if s.marks.Has(jobKey(job)) {
 			fill = s.tokens.Color(ui.ColorSelection)
-			ui.PaintRoundedRect(buf, x, top, ui.Rect{X: -1, W: r.W + 2, H: phonePitch}, fill, bg)
+			ui.PaintRoundedRect(buf, x, top, ui.Rect{X: -1, W: r.W + 2, H: phonePitch}, fill, bg, s.tokens)
 		}
 		glyph, ink, attr := s.statusGlyph(job, frame)
 		if ui.IsLargeIcon(glyph) {

@@ -228,7 +228,7 @@ type Screen struct {
 	browseModel     *filetree.Model
 	searchActive    bool
 	searchQuery     string
-	rankedRows      []ui.TreeItem
+	rows            filetree.RowProjection
 	searchLimited   bool
 	showHidden      bool
 	filter          *pickerFilter
@@ -460,7 +460,7 @@ func (s *Screen) Close() {
 	s.entries = nil
 	s.searchActive = false
 	s.searchQuery = ""
-	s.rankedRows, s.searchLimited = nil, false
+	s.rows, s.searchLimited = filetree.RowProjection{}, false
 	s.model = nil
 	s.browseModel = nil
 	s.rebuildTree()
@@ -633,7 +633,7 @@ func (s *Screen) ApplyPathSearch(query string, model *filetree.Model, items []ui
 	s.model = model
 	model.Update(filetree.TreeHeightMsg{Height: s.tree.Bounds().H / s.tree.tree.Pitch()})
 	model.SelectFirstMatch()
-	s.rankedRows, s.searchLimited = items, limited
+	s.rows, s.searchLimited = filetree.PreparedRows(model, items), limited
 	s.configureModel()
 	s.rebuildTree()
 	s.sync()
@@ -649,7 +649,7 @@ func (s *Screen) ClearPathSearch() bool {
 	s.searchActive = false
 	s.searchQuery = ""
 	s.tree.CancelPointerCapture()
-	s.rankedRows, s.searchLimited = nil, false
+	s.rows, s.searchLimited = filetree.RowProjection{}, false
 	s.errText = ""
 	if s.browseModel != nil {
 		s.browseModel.ClearFilter()
@@ -1270,7 +1270,7 @@ func (s *Screen) installModel(model *filetree.Model) {
 	s.releasePendingChildLoad()
 	s.model = model
 	s.browseModel = model
-	s.rankedRows, s.searchLimited = nil, false
+	s.rows, s.searchLimited = filetree.RowProjection{}, false
 	if s.tree != nil {
 		s.tree.CancelPointerCapture()
 	}
@@ -1872,25 +1872,17 @@ func (p *pickerTree) sync() {
 	if !p.owner.singleFile && (p.owner.mode == ModeOpenFile || p.owner.mode == ModeFile) {
 		model.SetSelectionMarks(p.owner.selected)
 	}
-	if p.owner.rankedResults() && !p.owner.creating {
-		// Workers prepare the initial rows. Only a disclosure change replaces
-		// them; cursor, hover and paint must not export a large tree again.
-		if len(p.owner.rankedRows) != model.VisibleNodeCount() {
-			p.owner.rankedRows = filetree.TreeItems(model)
+	items, _ := p.owner.rows.Rows(model)
+	if p.owner.creating {
+		insert := 0
+		if _, ok := p.owner.Selected(); ok {
+			insert = min(len(items), max(0, model.CursorIndex()+1))
 		}
-		p.tree.SetPreparedItems(p.owner.rankedRows)
-	} else {
-		items := filetree.TreeItems(model)
-		if p.owner.creating {
-			insert := 0
-			if _, ok := p.owner.Selected(); ok {
-				insert = min(len(items), max(0, model.CursorIndex()+1))
-			}
-			p.owner.createRow = insert
-			items = slices.Insert(items, insert, ui.TreeItem{ID: string(FolderNameID)})
-		}
-		p.tree.SetItems(items)
+		p.owner.createRow = insert
+		// The transient folder editor must never modify the shared projection.
+		items = slices.Insert(slices.Clip(items), insert, ui.TreeItem{ID: string(FolderNameID)})
 	}
+	p.tree.SetPreparedItems(items)
 	if _, ok := p.owner.Selected(); ok && model.CursorIndex() >= 0 {
 		p.tree.SelectIndex(model.CursorIndex())
 	} else {

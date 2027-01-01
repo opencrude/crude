@@ -32,7 +32,7 @@ func TestSidebarStartsFollowSearchAndKeepTheirOwnTargets(t *testing.T) {
 	for _, height := range []int{9, 22} {
 		for count := 1; count <= 2; count++ {
 			s, h := newTestScreen(t, groupedRows(0, 20))
-			starts := []Start{{Label: "New chat", Icon: ui.AddIcon, More: "Other ways to start a chat"}, {Label: "Use my phone", Icon: ui.PhoneIcon}}
+			starts := []Start{{Label: "New chat", Icon: ui.AddIcon, More: "Other ways to start a chat"}, {Label: "Pair a device", Icon: ui.PhoneIcon}}
 			s.SetStarts(starts[:count]...)
 			h.Resize(36, height)
 			b := paintFrame(h, 36, height)

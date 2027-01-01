@@ -321,7 +321,7 @@ func TestVoiceSettingsNameTheAutomaticAccount(t *testing.T) {
 	if got, want := labels(accounts), []string{"Automatic: Yek", "Automatic: Yek", "Automatic: Yek"}; !slices.Equal(got, want) {
 		t.Errorf("one account: %q, want %q", got, want)
 	}
-	if got := labels(nil); got[1] != "No account offers this yet" {
+	if got := labels(nil); got[1] != "No compatible account" {
 		t.Errorf("no account: %q", got)
 	}
 	accounts["two"] = provider.Account{ID: "two", Label: "Two", ProviderID: "openai", APIKey: "x"}

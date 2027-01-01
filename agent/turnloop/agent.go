@@ -170,6 +170,9 @@ type Agent struct {
 	// before each step. They change no cached request prefix, so a change made
 	// while a run works applies at its next step without a cache miss.
 	LiveSettings func() LiveSettings
+	// Persistent adds continuation guidance only to the main agent's model
+	// requests. It does not change reasoning effort, access or completion rules.
+	Persistent bool
 	// RequestBoundary lets the owner apply a pending connection change (account,
 	// model, thinking effort) strictly between requests, before the step reads
 	// the provider. It reports whether the connection changed.

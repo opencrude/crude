@@ -307,7 +307,7 @@ func (panel *Panel) paintHistoryRow(buf *surface.CellBuffer, x, y, width int, it
 		label, short = "HEAD", ui.ActionIcon{Nerd: ui.BranchIcon.Nerd, Text: "@"}.ForFont(t.NerdFont())
 	}
 	var picture *ui.Picture
-	if panel.graphPaint.pictures != nil && tile.Graphics.Protocol != tea.ImageNone && tile.Graphics.CellWidth > 0 && tile.Graphics.CellHeight > 0 {
+	if panel.tokens.Curves() && panel.graphPaint.pictures != nil && tile.Graphics.Protocol != tea.ImageNone {
 		picture = panel.graphPaint.pictures.GraphPicture(tile)
 	}
 	if tile.Graphics.Native(picture) && picture.Cols == 2*count && picture.Rows == 1 {

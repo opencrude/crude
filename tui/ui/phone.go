@@ -251,6 +251,18 @@ func PaintTouchSwitch(buf *surface.CellBuffer, x, y int, on, busy, disabled bool
 		track, knob = tokens.Color(ColorPopupSubtleBg), tokens.Color(ColorBorder)
 	}
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: PhoneSwitchCols, H: 1}, cell.BlankCell(behind))
+	if !tokens.ShapeCells() {
+		// Keep the entire switch target and all three positions in cell mode.
+		offset := 0
+		if busy {
+			offset = 1
+		} else if on {
+			offset = PhoneSwitchCols - 2
+		}
+		FillRect(buf, 0, 0, Rect{X: x, Y: y, W: PhoneSwitchCols, H: 1}, cell.BlankCell(track))
+		FillRect(buf, 0, 0, Rect{X: x + offset, Y: y, W: 2, H: 1}, cell.BlankCell(knob))
+		return
+	}
 	buf.WriteString(x, y, mark, track, behind, 0)
 	buf.WriteString(x+1, y, switchKnob, knob, behind, 0)
 }
@@ -364,14 +376,14 @@ func PhoneRailSlots(width, height, n int) []Rect {
 // PaintRoundedRect fills r (relative to ox, oy) with fill and rounds its
 // corners against behind, the color of the surface around it. A one-row
 // rect becomes a pill with half-circle ends.
-func PaintRoundedRect(buf *surface.CellBuffer, ox, oy int, r Rect, fill, behind cell.Color) {
+func PaintRoundedRect(buf *surface.CellBuffer, ox, oy int, r Rect, fill, behind cell.Color, tokens *TokenSet) {
 	if buf == nil || r.Empty() {
 		return
 	}
 	FillRect(buf, ox, oy, r, cell.BlankCell(fill))
 	x0, y0 := ox+r.X, oy+r.Y
 	x1, y1 := x0+r.W-1, y0+r.H-1
-	if r.W < 2 {
+	if r.W < 2 || !tokens.ShapeCells() {
 		return
 	}
 	if r.H == 1 {
@@ -387,12 +399,12 @@ func PaintRoundedRect(buf *surface.CellBuffer, ox, oy int, r Rect, fill, behind 
 
 // PaintRoundedRow paints row of a rounded rect of rows rows: a list paints
 // its items one line at a time. The line is w columns at (x, y).
-func PaintRoundedRow(buf *surface.CellBuffer, x, y, w, row, rows int, fill, behind cell.Color) {
+func PaintRoundedRow(buf *surface.CellBuffer, x, y, w, row, rows int, fill, behind cell.Color, tokens *TokenSet) {
 	if buf == nil || w <= 0 {
 		return
 	}
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(fill))
-	if w < 2 {
+	if w < 2 || !tokens.ShapeCells() {
 		return
 	}
 	switch row {
@@ -428,23 +440,27 @@ func (c CardRow) Paint(buf *surface.CellBuffer, x, y, w, row, rows int, tokens *
 	if row == 0 && c.JoinAbove || row == rows-1 && c.JoinBelow {
 		FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(fill))
 	} else {
-		PaintRoundedRow(buf, x, y, w, row, rows, fill, behind)
+		PaintRoundedRow(buf, x, y, w, row, rows, fill, behind, tokens)
 	}
 	if row == 0 && c.JoinAbove {
+		rule := "▔"
+		if tokens.ShapeCells() {
+			rule = ruleTop
+		}
 		for col := c.Rule; col < w; col++ {
-			buf.WriteString(x+col, y, ruleTop, tokens.Color(ColorPopupDivider), fill, 0)
+			buf.WriteString(x+col, y, rule, tokens.Color(ColorPopupDivider), fill, 0)
 		}
 	}
 }
 
 // PaintTopRounded fills r with fill and rounds only its top corners: the
 // top of a bottom sheet.
-func PaintTopRounded(buf *surface.CellBuffer, ox, oy int, r Rect, fill, behind cell.Color) {
+func PaintTopRounded(buf *surface.CellBuffer, ox, oy int, r Rect, fill, behind cell.Color, tokens *TokenSet) {
 	if buf == nil || r.Empty() {
 		return
 	}
 	FillRect(buf, ox, oy, r, cell.BlankCell(fill))
-	if r.W < 2 {
+	if r.W < 2 || !tokens.ShapeCells() {
 		return
 	}
 	buf.WriteString(ox+r.X, oy+r.Y, RoundTopLeft, fill, behind, 0)
@@ -475,7 +491,7 @@ func PaintFAB(buf *surface.CellBuffer, ox, oy int, r Rect, icon, label string, q
 	if quiet {
 		fill, ink, iconInk = FilterSurface(tokens), tokens.Color(ColorFg), tokens.Color(ColorFg)
 	}
-	PaintRoundedRect(buf, ox, oy, r, fill, behind)
+	PaintRoundedRect(buf, ox, oy, r, fill, behind, tokens)
 	x, y := ox+r.X+snackbarPad, oy+r.Y+r.H/2
 	if icon != "" {
 		PaintIcon(buf, x, y, icon, iconInk, fill, true, false)

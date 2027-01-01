@@ -46,20 +46,22 @@ func (m *App) frameGap() int {
 // frame, so no panel knows where it stands, and it changes only the cells of
 // the frame: the rules around the islands become their edges.
 func (m *App) paintFrame(buf *surface.CellBuffer) {
+	m.images.frame = m.images.frame[:0]
 	if !m.framed() || m.shell == nil {
 		return
 	}
 	tokens := m.rootHost.Tokens()
-	p := framePainter{buf: buf, page: tokens.Color(ui.ColorBg), frame: tokens.Color(ui.ColorFrameBg), accent: tokens.Color(ui.ColorAccent), rule: tokens.Color(ui.ColorBorder), steps: tokens.NerdFont()}
+	p := framePainter{buf: buf, page: tokens.Color(ui.ColorBg), frame: tokens.Color(ui.ColorFrameBg), accent: tokens.Color(ui.ColorAccent), rule: tokens.Color(ui.ColorBorder)}
 	slot := func(id shellSlotID) ui.Rect {
 		if s := m.shell.slots[id]; s.active {
 			return s.rect
 		}
 		return ui.Rect{}
 	}
-	m.images.frame = m.images.frame[:0]
-	p.corners = func(corner frameCorner) *ui.Picture {
-		return m.cornerPicture(cornerImage{corner: corner, page: p.page, frame: p.frame})
+	if tokens.Curves() {
+		p.corners = func(corner frameCorner) *ui.Picture {
+			return m.cornerPicture(cornerImage{corner: corner, page: p.page, frame: p.frame})
+		}
 	}
 	header, footer, rail := slot(shellHeaderSlot), slot(shellFooterSlot), slot(shellActivitySlot)
 	side, main, dock := slot(shellSidebarSlot), slot(shellMainPanesSlot), slot(shellTermDockSlot)
@@ -105,8 +107,8 @@ func (m *App) paintFrame(buf *surface.CellBuffer) {
 			p.between(dock.X, dock.Y, dock.W)
 		} else {
 			p.edge(ui.Rect{X: dock.X, Y: dock.Y, W: dock.W}, dock.Y, below)
-			p.corner(dock.X, dock.Y+1, '▟', insideLeft)
-			p.corner(dock.X+dock.W-1, dock.Y+1, '▙', insideRight)
+			p.corner(dock.X, dock.Y+1, insideLeft)
+			p.corner(dock.X+dock.W-1, dock.Y+1, insideRight)
 		}
 	}
 	for _, island := range islands {
@@ -118,7 +120,7 @@ func (m *App) paintFrame(buf *surface.CellBuffer) {
 }
 
 // cornerPicture is the drawing of a corner for this frame, or nil when the
-// terminal shows a step instead.
+// square edge should remain in place.
 func (m *App) cornerPicture(spec cornerImage) *ui.Picture {
 	spec.graphics = m.terminalGraphics()
 	picture := m.images.pictures.CornerPicture(spec)
@@ -132,7 +134,7 @@ func (m *App) cornerPicture(spec cornerImage) *ui.Picture {
 // roundWindows takes the corners off the painted windows. What lies below a
 // window shows there, so the corner keeps no color of its own.
 func (m *App) roundWindows() {
-	if !m.framed() || m.windowManager == nil || m.rootHost == nil || m.rootHost.Tokens().Lines() {
+	if !m.framed() || m.windowManager == nil || m.rootHost == nil || !m.rootHost.Tokens().Curves() {
 		return
 	}
 	windows := m.windowManager.StackedWindows()
@@ -156,7 +158,7 @@ func (m *App) roundWindows() {
 // roundBoxes rounds the boxes that the components of host drew with the edge of
 // a window. window is empty for the shell itself.
 func (m *App) roundBoxes(host *ui.Host, buf *surface.CellBuffer, window string, top int) {
-	if !m.framed() || host == nil || m.rootHost.Tokens().Lines() {
+	if !m.framed() || host == nil || !m.rootHost.Tokens().Curves() {
 		return
 	}
 	boxes := host.RoundBoxes(m.images.boxes[:0])
@@ -186,10 +188,17 @@ func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int, 
 	}
 	corners := m.images.windowCorners[id]
 	right, bottom := r.X+r.W-1, r.Y+r.H-1
-	for i, at := range [4]struct {
+	positions := [4]struct {
 		x, y, next int
 		corner     frameCorner
-	}{{r.X, r.Y, r.X + 1, insideLeft}, {right, r.Y, right - 1, insideRight}, {r.X, bottom, r.X + 1, insideBottomLeft}, {right, bottom, right - 1, insideBottomRight}} {
+	}{{r.X, r.Y, r.X + 1, insideLeft}, {right, r.Y, right - 1, insideRight}, {r.X, bottom, r.X + 1, insideBottomLeft}, {right, bottom, right - 1, insideBottomRight}}
+	// A Sixel band can extend below the last row. Keep the whole box square
+	// there, and while its four pictures are still being prepared. Never leave
+	// a previous placement in an unchanged surface after a move or resize.
+	ready := top+bottom < m.height-1
+	start := len(m.images.frame)
+	var pictures [4]*ui.Picture
+	for i, at := range positions {
 		c := buf.Get(at.x, at.y)
 		switch {
 		case ui.IsWindowCorner(c) && !c.BG.IsDefault():
@@ -199,19 +208,24 @@ func (m *App) roundEdge(buf *surface.CellBuffer, id string, r ui.Rect, top int, 
 			}
 		case corners[i].page.IsDefault() || !c.BG.IsDefault() && !c.BG.Equal(corners[i].frame) || c.Char == 0:
 			corners[i] = cornerImage{}
+			ready = false
 			continue // no window edge stands there
 		}
-		// A box that did not change keeps its corners, but each frame names the
-		// pictures that it shows. A picture has no place in the last row of a
-		// terminal: its last band can end below the screen.
-		if top+at.y < m.height-1 {
-			if picture := m.cornerPicture(corners[i]); picture != nil {
-				picture.PaintRow(buf, at.x, at.y, 0, 1, true, cell.NoColor)
-				continue
+		if top+bottom < m.height-1 {
+			pictures[i] = m.cornerPicture(corners[i])
+			if pictures[i] == nil {
+				ready = false
 			}
 		}
-		if m.rootHost.Tokens().NerdFont() {
-			buf.Set(at.x, at.y, cell.NewCell(ui.CornerSteps[i], corners[i].page, corners[i].frame, 0))
+	}
+	if !ready {
+		m.images.frame = m.images.frame[:start]
+	}
+	for i, at := range positions {
+		if ready {
+			pictures[i].PaintRow(buf, at.x, at.y, 0, 1, true, cell.NoColor)
+		} else if !corners[i].page.IsDefault() && !ui.IsWindowCorner(buf.Get(at.x, at.y)) {
+			ui.PaintEdgeEnd(buf, at.x, at.y, at.x == right, corners[i].edge, corners[i].page)
 		}
 	}
 	m.images.windowCorners[id] = corners
@@ -222,9 +236,6 @@ type framePainter struct {
 	buf                       *surface.CellBuffer
 	page, frame, accent, rule cell.Color
 	corners                   func(frameCorner) *ui.Picture
-	// steps: the font has quarter blocks. Without the icon font a terminal can
-	// lack them, and the corners stay square.
-	steps bool
 }
 
 // fill gives the plain cells of r the fill of the frame. A button that has its
@@ -269,17 +280,18 @@ func (p framePainter) rule0(x, y, w int) {
 }
 
 // between paints the gap between two islands above each other in one row, with
-// the round corners of both.
+// straight ends unless the renderer supports curves.
 func (p framePainter) between(x, y, w int) {
 	for i := range w {
 		if c := p.buf.Get(x+i, y); ui.IsLineGlyph(c.Char) && c.FG.Equal(p.accent) {
 			continue // the pointer is on the divider
 		}
 		glyph := fileicons.GapMiddle
-		switch i {
-		case 0:
+		switch {
+		case p.corners == nil:
+		case i == 0:
 			glyph = fileicons.GapStart
-		case w - 1:
+		case i == w-1:
 			glyph = fileicons.GapEnd
 		}
 		p.buf.Set(x+i, y, cell.NewCell(glyph, p.frame, p.page, 0))
@@ -294,23 +306,14 @@ const (
 	below
 )
 
-// edge paints half a row of the island into the rule on row y and takes a
-// quarter of a cell from its corners.
+// edge paints the same half row all the way across until a curve is ready.
 func (p framePainter) edge(island ui.Rect, y int, side frameSide) {
-	half, left, right := '▄', '▗', '▖'
+	const half = '▄'
 	corners := [2]frameCorner{topLeft, topRight}
 	if side == below {
-		left, right = '▝', '▘'
 		corners = [2]frameCorner{bottomLeft, bottomRight}
 	}
 	for i := range island.W {
-		glyph := half
-		switch i {
-		case 0:
-			glyph = left
-		case island.W - 1:
-			glyph = right
-		}
 		c := p.buf.Get(island.X+i, y)
 		if ui.IsLineGlyph(c.Char) {
 			if c.FG.Equal(p.accent) {
@@ -320,7 +323,7 @@ func (p framePainter) edge(island ui.Rect, y int, side frameSide) {
 		} else if side == below && c.Char == half {
 			c.BG = c.FG // painted by an earlier frame, the colors swapped as below
 		}
-		if glyph != half && c.BG.Equal(p.frame) {
+		if p.corners != nil && (i == 0 || i == island.W-1) && c.BG.Equal(p.frame) {
 			corner := corners[0]
 			if i > 0 {
 				corner = corners[1]
@@ -330,28 +333,24 @@ func (p framePainter) edge(island ui.Rect, y int, side frameSide) {
 				continue
 			}
 		}
-		if !p.steps {
-			glyph = half
-		}
 		fg, bg := p.page, c.BG
-		if side == below && glyph == half {
+		if side == below {
 			fg, bg = bg, fg // the lower half is the frame, the upper one the island
 		}
-		p.buf.Set(island.X+i, y, cell.NewCell(glyph, fg, bg, 0))
+		p.buf.Set(island.X+i, y, cell.NewCell(half, fg, bg, 0))
 	}
 }
 
-// corner takes a quarter from a blank cell in the corner of an island. The
+// corner rounds a blank cell in the corner of an island. The
 // cell has the fill of the frame when an earlier frame did so: a panel that did
 // not change keeps its cells, but each frame names the pictures that it shows.
-func (p framePainter) corner(x, y int, glyph rune, corner frameCorner) {
+func (p framePainter) corner(x, y int, corner frameCorner) {
+	if p.corners == nil {
+		return
+	}
 	if c := p.buf.Get(x, y); c.BG.Equal(p.frame) || c.BG.Equal(p.page) && (c.Char == ' ' || c.Char == 0) {
 		if picture := p.corners(corner); picture != nil {
 			picture.PaintRow(p.buf, x, y, 0, 1, true, p.frame)
-			return
-		}
-		if p.steps {
-			p.buf.Set(x, y, cell.NewCell(glyph, p.page, p.frame, 0))
 		}
 	}
 }
@@ -385,7 +384,7 @@ type cornerImage struct {
 
 func (c cornerImage) draw() (*image.NRGBA, error) {
 	w, h := c.graphics.CellWidth, c.graphics.CellHeight
-	if w <= 0 || h < 2 || w > 128 || h > 256 {
+	if !c.graphics.CurveCellSize() {
 		return nil, errors.New("unsupported cell size")
 	}
 	page, frame := rendering.CellPixelColor(c.page), rendering.CellPixelColor(c.frame)

@@ -484,7 +484,7 @@ func (s *Screen) paintTouchItem(buf *surface.CellBuffer, ox, y, w, index int, bg
 		fill = s.tokens.Color(ui.ColorHover)
 		left, right := ox+ui.PhoneMargin, ox+w-ui.PhoneMargin-1
 		for row := skip; row < skip+lines && row < s.pitch; row++ {
-			ui.PaintRoundedRow(buf, left, y+row-skip, right-left+1, row, s.pitch, fill, bg)
+			ui.PaintRoundedRow(buf, left, y+row-skip, right-left+1, row, s.pitch, fill, bg, s.tokens)
 		}
 	}
 	textRow := s.pitch / 2

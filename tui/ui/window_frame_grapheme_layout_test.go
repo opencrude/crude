@@ -53,8 +53,8 @@ func TestWindowFrameTitleTruncatesByGraphemeColumns(t *testing.T) {
 			if gotClose := buf.Get(ox+bounds.W-3, titleY).Char; gotClose != 'x' {
 				t.Fatalf("close glyph=%q, want x after truncated title", gotClose)
 			}
-			if gotCorner := buf.Get(ox, titleY).Char; gotCorner != '╭' {
-				t.Fatalf("parent-local top-left=%q, want ╭", gotCorner)
+			if gotCorner := buf.Get(ox, titleY).Char; gotCorner != '┌' {
+				t.Fatalf("parent-local top-left=%q, want ┌", gotCorner)
 			}
 		})
 	}
@@ -74,8 +74,8 @@ func TestWindowFrameTitlePreservesRightBorderWithoutControls(t *testing.T) {
 
 	ox := 1 + bounds.X
 	oy := 1 + bounds.Y
-	if got := buf.Get(ox+bounds.W-1, oy).Char; got != '╮' {
-		t.Fatalf("long title overwrote top-right border: got %q, want ╮", got)
+	if got := buf.Get(ox+bounds.W-1, oy).Char; got != '┐' {
+		t.Fatalf("long title overwrote top-right border: got %q, want ┐", got)
 	}
 	if got := frameTitleClusters(buf, ox+3, oy, 7); got != "a titl…" {
 		t.Fatalf("painted title=%q, want %q", got, "a titl…")

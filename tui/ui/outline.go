@@ -7,7 +7,7 @@ import (
 	"crude/tui/surface"
 )
 
-// PaintOutline draws a rounded one-cell border without changing its interior.
+// PaintOutline draws a one-cell border with the current corner style without changing its interior.
 func PaintOutline(buf *surface.CellBuffer, panel Rect, tokens *TokenSet, borderFG, bg cell.Color) {
 	if panel.W < 2 || panel.H < 2 {
 		return
@@ -16,10 +16,10 @@ func PaintOutline(buf *surface.CellBuffer, panel Rect, tokens *TokenSet, borderF
 	set := func(px, py int, ch rune) {
 		buf.Set(panel.X+px, panel.Y+py, cell.NewCell(ch, borderFG, bg, 0))
 	}
-	set(0, 0, FirstRune(g.CornerTL, '╭'))
-	set(panel.W-1, 0, FirstRune(g.CornerTR, '╮'))
-	set(0, panel.H-1, FirstRune(g.CornerBL, '╰'))
-	set(panel.W-1, panel.H-1, FirstRune(g.CornerBR, '╯'))
+	set(0, 0, FirstRune(g.CornerTL, '┌'))
+	set(panel.W-1, 0, FirstRune(g.CornerTR, '┐'))
+	set(0, panel.H-1, FirstRune(g.CornerBL, '└'))
+	set(panel.W-1, panel.H-1, FirstRune(g.CornerBR, '┘'))
 	hBorder := FirstRune(g.BorderH, '─')
 	vBorder := FirstRune(g.BorderV, '│')
 	for col := 1; col < panel.W-1; col++ {
@@ -68,27 +68,18 @@ func PaintEdge(buf *surface.CellBuffer, r Rect, line, fill cell.Color, titled bo
 func paintEdgeSides(buf *surface.CellBuffer, r Rect, line cell.Color) {
 	right := r.X + r.W - 1
 	for y := r.Y; y < r.Y+r.H; y++ {
-		buf.Set(r.X, y, cell.NewCell(edgeLeft, line, buf.Get(r.X, y).BG, 0))
-		buf.Set(right, y, cell.NewCell(edgeRight, line, buf.Get(right, y).BG, 0))
+		PaintEdgeEnd(buf, r.X, y, false, line, buf.Get(r.X, y).BG)
+		PaintEdgeEnd(buf, right, y, true, line, buf.Get(right, y).BG)
 	}
 }
 
-// CornerSteps take a quarter off the corners of a box that PaintEdge drew: the
-// top left, top right, bottom left and bottom right one. They stand in for the
-// round corners where the terminal shows no pictures and the font has them.
-var CornerSteps = [4]rune{'▟', '▙', '▜', '▛'}
-
-// PaintCornerSteps takes the corners off the box r. page is the color around it.
-func PaintCornerSteps(buf *surface.CellBuffer, r Rect, tokens *TokenSet, page cell.Color) {
-	if r.W < 4 || r.H < 2 || tokens.Lines() || !tokens.NerdFont() {
-		return
+// PaintEdgeEnd restores a straight edge when its curve no longer fits.
+func PaintEdgeEnd(buf *surface.CellBuffer, x, y int, right bool, line, fill cell.Color) {
+	glyph := edgeLeft
+	if right {
+		glyph = edgeRight
 	}
-	for i, step := range CornerSteps {
-		x, y := r.X+i%2*(r.W-1), r.Y+i/2*(r.H-1)
-		if c := buf.Get(x, y); IsWindowCorner(c) {
-			buf.Set(x, y, cell.NewCell(step, c.BG, page, 0))
-		}
-	}
+	buf.Set(x, y, cell.NewCell(glyph, line, fill, 0))
 }
 
 // RoundBoxer is a component that draws boxes with the edge of a window

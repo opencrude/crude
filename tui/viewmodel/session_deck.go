@@ -40,17 +40,24 @@ func (m *App) updateSessionBackgroundJobs(agentID string, commands []commandrun.
 	}
 	r := m.sessions.projections
 	name := m.agentLabel(m.ws.AgentMgr().Node(agentID))
-	jobs := make([]backgroundjobs.Job, 0, len(commands))
-	for _, c := range commands {
+	// A long session can retain thousands of finished commands. Do not copy or
+	// sort their payloads on every notice after they have left both tables.
+	var jobs []backgroundjobs.Job
+	for i := range commands {
+		c := &commands[i]
+		if backgroundjobs.Expired(string(c.Status), c.EndedAt, now) {
+			continue
+		}
+		duration := c.Duration
 		// Elapsed time is painted from the shared clock, not a row change.
 		if c.Status == commandrun.AsyncRunning && !c.StartedAt.IsZero() {
-			c.Duration = 0
+			duration = 0
 		}
 		jobs = append(jobs, backgroundjobs.Job{
 			SessionID: owner.SessionID, OwnerID: agentID, OwnerName: name,
 			TaskID: c.TaskID, Progress: c.Progress, Handle: c.Handle, Command: c.Command,
 			PID: c.PID, Status: string(c.Status), StartedAt: c.StartedAt, EndedAt: c.EndedAt,
-			Duration: c.Duration, ExitCode: c.ExitCode, Error: c.Error, Stopping: c.Stopping,
+			Duration: duration, ExitCode: c.ExitCode, Error: c.Error, Stopping: c.Stopping,
 		})
 	}
 	// The manager lists a map. Its iteration order alone must not churn

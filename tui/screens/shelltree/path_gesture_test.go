@@ -101,7 +101,7 @@ func TestTreeSearchCountExcludesRepeatedParents(t *testing.T) {
 	}
 	h.Handle(tea.MouseClickMsg{X: 8, Y: s.BodyTop(), Button: tea.MouseLeft, Mod: tea.ModCtrl})
 	h.Handle(tea.MouseReleaseMsg{X: 8, Y: s.BodyTop(), Button: tea.MouseLeft})
-	if paths, _ := s.ActionPaths(filepath.Join(paths.root, "a")); len(paths) != 1 || s.marks.Count() != 1 {
+	if paths := s.ActionPaths(filepath.Join(paths.root, "a")); len(paths) != 1 || s.marks.Count() != 1 {
 		t.Errorf("duplicate ancestor lost or repeated: %v, %d checks", paths, s.marks.Count())
 	}
 	s.ClearMarks()
@@ -312,5 +312,57 @@ func TestTreeDropOnlyHighlightsFolderAndResizeCancels(t *testing.T) {
 	}
 	if end := h.Handle(tea.MouseReleaseMsg{X: 10, Y: dest, Button: tea.MouseLeft}); end.Action != nil || end.Cmd != nil {
 		t.Fatal("resize allowed a drop")
+	}
+}
+
+// A click and a hover should cost the same on the first screen of a large
+// result set as on a small one. Include the real mounted input path and paint.
+func BenchmarkTreeInteraction(b *testing.B) {
+	for _, count := range []int{32, 50000} {
+		root := b.TempDir()
+		matches := make([]filetree.PathMatch, count)
+		for i := range matches {
+			name := fmt.Sprintf("file%06d.go", i)
+			matches[i].Entry = fastwalk.Entry{Name: name, Path: filepath.Join(root, name)}
+		}
+		model := filetree.NewSearchModel(root, filetree.ModelOptions{}, matches)
+		th := theme.DefaultDark()
+		s := New(th, model)
+		host := ui.NewHost(th, s)
+		host.Resize(40, 34)
+		host.Layout()
+		buf := surface.NewCellBuffer(40, 34)
+		host.Paint(buf)
+		if model.VisibleNodeCount() != count {
+			b.Fatalf("got %d rows, want %d", model.VisibleNodeCount(), count)
+		}
+		row := s.tree.Bounds().Y + 3
+		b.Run(fmt.Sprintf("hover-%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				host.Handle(tea.MouseMotionMsg{X: 12, Y: row + i%2})
+				host.Paint(buf)
+			}
+		})
+		b.Run(fmt.Sprintf("click-%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; b.Loop(); i++ {
+				host.Handle(tea.MouseClickMsg{X: 12, Y: row + i%2, Button: tea.MouseLeft})
+				host.Paint(buf)
+				host.Handle(tea.MouseReleaseMsg{X: 12, Y: row + i%2, Button: tea.MouseLeft})
+				host.Layout()
+				host.Paint(buf)
+			}
+		})
+		b.Run(fmt.Sprintf("menu-%d", count), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				paths := s.ActionPaths(matches[0].Entry.Path)
+				items := s.SelectionItems(matches[0].Entry.Path)
+				if len(paths) != 1 || len(items) == 0 {
+					b.Fatal("missing paths or items")
+				}
+			}
+		})
 	}
 }

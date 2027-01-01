@@ -63,11 +63,17 @@ func placeBlocks(blocks []bodyBlock, width, height int) {
 			gaps--
 		}
 	}
+	// The last block holds the actions. Reserve their rows and the editable
+	// fields before fitting optional instructions, even for long errors.
 	left := height
-	for i := len(blocks) - 1; i >= 0; i-- {
-		if !blocks[i].form {
-			blocks[i].h = min(blocks[i].h, left)
-			left -= blocks[i].h
+	for _, priority := range []bool{true, false} {
+		for i := len(blocks) - 1; i >= 0; i-- {
+			b := &blocks[i]
+			if (i == len(blocks)-1 || b.form) != priority {
+				continue
+			}
+			b.h = min(b.h, left)
+			left -= b.h
 		}
 	}
 	y := 0
@@ -76,9 +82,6 @@ func placeBlocks(blocks []bodyBlock, width, height int) {
 			y++
 		}
 		h := b.h
-		if b.form {
-			h = min(h, left)
-		}
 		*b.rect = ui.Rect{X: bodyInset, Y: min(y, height), W: min(w, max(0, width-bodyInset)), H: h}
 		if h > 0 {
 			y += h

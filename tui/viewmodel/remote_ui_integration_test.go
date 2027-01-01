@@ -466,7 +466,7 @@ func TestRemoteUIPairADeviceInline(t *testing.T) {
 			remoteHostSettle(t, app, results)
 			app.paintShellFrame()
 			screen := ansi.Strip(app.View().RenderContent())
-			if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(screen, "Use my phone") {
+			if reads, _, _, _, _ := host.counts(); reads != 1 || !strings.Contains(screen, "Pair a device") {
 				t.Fatalf("opening should start pairing once:\n%s", screen)
 			}
 			if size[0] >= 100 && !strings.Contains(screen, strings.Repeat("█", 41)) {
@@ -479,7 +479,7 @@ func TestRemoteUIPairADeviceInline(t *testing.T) {
 			app.Update(remoteHostWatchMsg{state: app.remotes, sequence: app.remotes.host.sequence, watch: app.remotes.host.watch, view: host.snapshot()})
 			app.paintShellFrame()
 			screen = ansi.Strip(app.View().RenderContent())
-			for _, text := range []string{"Crude on laptop", "🐶 🔑 🌵 🎸", "They match", "They don't match"} {
+			for _, text := range []string{"Crude on laptop", "🐶 🔑 🌵 🎸", "They match", "Do not pair"} {
 				if !strings.Contains(strings.Join(strings.Fields(screen), " "), text) {
 					t.Fatalf("the request does not show %q:\n%s", text, screen)
 				}

@@ -276,6 +276,7 @@ func TestConfirmTextStandsBesideItsSign(t *testing.T) {
 // a second main action.
 func TestTextButtonsAreChips(t *testing.T) {
 	th := theme.DefaultDark()
+	th.Shapes = theme.RasterCurves
 	th.Tree.Config.UseNerdFont = new(true)
 	cw := BuildDirtyCloseFrame(th, "a.go", 2)
 	w, h := cw.Measure(80, 40)

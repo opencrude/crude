@@ -72,7 +72,7 @@ func (m *remoteBackendManager) connection(ctx context.Context, id string) (remot
 
 // errNeedsPairing is the answer for a connection without a usable device
 // identity, such as one that an older Crude saved for SSH.
-var errNeedsPairing = usertext.InputError("Pair the two computers again. On the other one, open Remote and choose Use my phone.")
+var errNeedsPairing = usertext.InputError("Pair the two computers again. On the other one, open Remote and choose Pair a device.")
 
 func (m *remoteBackendManager) dial(c remoteconn.Connection, identity *remotelink.Identity) (remote.Dialer, error) {
 	if err := c.Validate(); err != nil {
@@ -379,7 +379,7 @@ func remotePairingError(err error) error {
 	case errors.As(err, &unverified):
 		return usertext.InputError("Crude could not verify the other computer. Copy its full pairing link and paste it here.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingClosed:
-		return usertext.InputError("The other computer is not pairing now. There, open Remote and choose Use my phone. Then try again.")
+		return usertext.InputError("Pairing is closed. On the other computer, open Remote and select Pair a device.")
 	case errors.As(err, &refused) && refused.Code == remotelink.CodePairingRefused:
 		return usertext.InputError("The owner of the other computer refused. Nothing was saved.")
 	case errors.As(err, &refused):
@@ -389,7 +389,7 @@ func remotePairingError(err error) error {
 	case errors.Is(err, remotelink.ErrPairingMismatch):
 		return usertext.InputError("Pairing stopped because the pictures were not the same. Nothing was saved.")
 	case errors.Is(err, context.DeadlineExceeded):
-		return usertext.InputError("The pairing took too long. On the other computer, choose Use my phone again, and use the new link.")
+		return usertext.InputError("Pairing timed out. On the other computer, select Pair a device and copy the new link.")
 	case err != nil:
 		return fmt.Errorf("could not reach the other computer: %w", err)
 	}

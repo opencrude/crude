@@ -208,16 +208,9 @@ func isPending(s *Screen, id string) bool {
 	return saving
 }
 
-// paintBox draws a rounded border in color; the interior keeps the window fill.
+// paintBox draws the shared border in color; the interior keeps the window fill.
 func paintBox(buf *surface.CellBuffer, tokens *ui.TokenSet, x, y, w, h int, color cell.Color) {
-	glyphs := tokens.Glyphs()
-	horizontal := strings.Repeat(glyphs.BorderH, max(0, w-2))
-	buf.WriteString(x, y, glyphs.CornerTL+horizontal+glyphs.CornerTR, color, cell.NoColor, 0)
-	for row := 1; row < h-1; row++ {
-		buf.WriteString(x, y+row, glyphs.BorderV, color, cell.NoColor, 0)
-		buf.WriteString(x+w-1, y+row, glyphs.BorderV, color, cell.NoColor, 0)
-	}
-	buf.WriteString(x, y+h-1, glyphs.CornerBL+horizontal+glyphs.CornerBR, color, cell.NoColor, 0)
+	ui.PaintOutline(buf, ui.Rect{X: x, Y: y, W: w, H: h}, tokens, color, cell.NoColor)
 }
 
 func (c *card) Semantics() ui.Semantics {

@@ -8,7 +8,6 @@ import (
 
 	"crude/internal/termstream"
 	"crude/tui/hostterm"
-	"crude/tui/screens/panelchrome"
 	"crude/tui/ui"
 )
 
@@ -18,7 +17,7 @@ import (
 func (m *App) ConfigureHostedTerminal(terminal *hostterm.Terminal) {
 	m.viewer.hosted = terminal
 	m.viewer.computer, _ = os.Hostname()
-	if m.viewerNerdFont() && m.Theme != nil && !panelchrome.NerdFont(m.Theme) && m.ws != nil {
+	if m.Theme != nil && m.ws != nil {
 		m.ApplyThemePreset(themePresetFromSettings(m.ws.LoadAppSettings()))
 	}
 }

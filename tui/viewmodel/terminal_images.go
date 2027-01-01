@@ -138,10 +138,7 @@ func (m *App) handleTerminalImageMessage(msg tea.Msg) (tea.Cmd, bool) {
 		// Foreground RGB encodes image identity, not a visual theme color.
 		// Downsampling (including NO_COLOR) must not turn it into another ID.
 		state.profileKnown, state.trueColor = true, msg.Profile == colorprofile.TrueColor
-		if few := msg.Profile < colorprofile.ANSI256; few != state.fewColors {
-			state.fewColors = few
-			m.applyLines()
-		}
+		state.fewColors = msg.Profile < colorprofile.ANSI256
 		refresh = true
 	case tea.ResumeMsg:
 		return m.probeTerminalImages(), true
@@ -189,6 +186,7 @@ func (m *App) refreshPaneImageGraphics() {
 			fw.MarkContentDirty()
 		}
 	}
+	m.refreshDisplayTheme()
 	m.refreshPictures()
 	if m.panes.layout == nil {
 		return

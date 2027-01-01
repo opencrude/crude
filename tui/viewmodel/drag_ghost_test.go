@@ -47,7 +47,7 @@ func TestTreeFileDragShowsGhostAndOpensInPreviewedSplit(t *testing.T) {
 	if abs(ghost.X-x) > 40 || abs(ghost.Y-y) > 3 {
 		t.Fatalf("ghost %+v does not follow the pointer at %d,%d", ghost, x, y)
 	}
-	if c := app.mainSurf.Buffer().Get(drop.rect.X, drop.rect.Y); c.Char != '╭' {
+	if c := app.mainSurf.Buffer().Get(drop.rect.X, drop.rect.Y); c.Char != '┌' {
 		t.Fatalf("previewed pane is not outlined: %q", c.Char)
 	}
 	if len(app.Win.GroupIDs()) != 1 {

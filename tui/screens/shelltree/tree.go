@@ -76,6 +76,7 @@ type treeFilterField struct {
 type fileTreeView struct {
 	ui.Base
 	owner *Screen
+	rows  filetree.RowProjection
 	tree  *ui.Tree
 	wheel ui.WheelRest
 }
@@ -751,11 +752,7 @@ func (s *Screen) syncFromModel() {
 	if model == nil || s.tree == nil || s.tree.tree == nil {
 		return
 	}
-	s.tree.tree.SetItems(filetree.TreeItems(model))
-	if s.marks.Count() > 0 {
-		group := s.rowGroup(model)
-		s.marks.Retain(len(group.Rows), group.Key)
-	}
+	s.syncRows(model)
 	cursor := model.CursorIndex()
 	if cursor >= 0 {
 		s.tree.tree.SelectIndex(cursor)
@@ -1086,44 +1083,58 @@ func maxInt(a, b int) int {
 // ActionRowMenu requests the same file actions as right-click.
 const ActionRowMenu = "tree.row-menu"
 
-func (s *Screen) rowGroup(model *filetree.Model) ui.RowGroup[*filetree.TreeNode] {
-	nodes := model.VisibleNodes()
+// syncRows updates the mounted tree and checked paths together. Both pointer
+// and keyboard events can arrive before the first paint of a changed model.
+func (s *Screen) syncRows(model *filetree.Model) []ui.TreeItem {
+	items, changed := s.tree.rows.Rows(model)
+	if changed {
+		s.tree.tree.SetPreparedItems(items)
+		s.marks.Retain(len(items), func(i int) string { return items[i].ID })
+	}
+	return items
+}
+
+func (s *Screen) rowGroup(model *filetree.Model) ui.RowGroup[ui.TreeItem] {
+	items := s.syncRows(model)
 	width := s.tree.Bounds().W
 	gutters := s.treeGutters(width)
 	if gutters.Left > 0 {
 		gutters.Left += s.rowMargin()
 	}
-	return ui.RowGroup[*filetree.TreeNode]{Marks: &s.marks, Rows: nodes, Action: ActionRowMenu, Width: width, Index: model.CursorIndex(), Gutters: gutters,
-		Key: func(i int) string {
-			if nodes[i] == nil || nodes[i] == model.Root {
-				return ""
-			}
-			return nodes[i].Path
-		},
+	return ui.RowGroup[ui.TreeItem]{Marks: &s.marks, Rows: items, Action: ActionRowMenu, Width: width, Index: model.CursorIndex(), Gutters: gutters,
+		Key:    func(i int) string { return items[i].ID },
 		At:     s.tree.tree.RowAt,
 		Select: func(i int) bool { model.SetCursorIndex(i); return true }}
 }
 
 // ActionPaths resolves the displayed paths, never the unfiltered backing tree.
-func (s *Screen) ActionPaths(path string) ([]string, []ui.ContextMenuItem) {
+func (s *Screen) ActionPaths(path string) []string {
 	model := s.displayModel()
 	if model == nil || path == "" || s.SearchPending() {
-		return nil, nil
+		return nil
 	}
-	group := s.rowGroup(model)
+	items := s.syncRows(model)
+	if !s.marks.Has(path) {
+		return []string{path}
+	}
 	var paths []string
-	if s.marks.Has(path) {
-		seen := make(map[string]bool, s.marks.Count())
-		for i := range group.Rows {
-			if id := group.Key(i); s.marks.Has(id) && !seen[id] {
-				seen[id] = true
-				paths = append(paths, id)
-			}
+	seen := make(map[string]bool, s.marks.Count())
+	for i := range items {
+		if id := items[i].ID; s.marks.Has(id) && !seen[id] {
+			seen[id] = true
+			paths = append(paths, id)
 		}
-	} else {
-		paths = []string{path}
 	}
-	return paths, s.marks.Menu(path, func() {
+	return paths
+}
+
+// SelectionItems builds menu actions only when a menu actually opens.
+func (s *Screen) SelectionItems(path string) []ui.ContextMenuItem {
+	model := s.displayModel()
+	if model == nil || path == "" || s.SearchPending() {
+		return nil
+	}
+	return s.marks.Menu(path, func() {
 		if s.displayModel() == model {
 			current := s.rowGroup(model)
 			s.marks.SelectAll(len(current.Rows), current.Key)

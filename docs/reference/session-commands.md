@@ -49,7 +49,7 @@ connection that supports it; **Connect to Remote** a window on this computer
 and **Switch Backend** a window on a remote core; and **Restart to Update** an
 installed update. **New Chat**, **New Incognito Chat**, **New Chat With…**
 and **Open a Chat…** share their owners with the tab menu's **Chats**
-section. In **Remote**, choose **Add a computer** or **Use my phone**.
+section. In **Remote**, choose **Add a computer** or **Pair a device**.
 Plan mode,
 goals and fork follow the established Codex contracts (`/plan`, `/goal`,
 `/fork`); Crude adds runtime enforcement and an independent goal verifier.
@@ -198,9 +198,14 @@ person's `/compact` command or let an agent act as the person.
 ## Persistent mode (`/persistent`)
 
 Use `/persistent` or **Reasoning effort → Persistent** on the main agent.
-Choose a model from the authenticated ChatGPT list. Only models that advertise
-Persistent appear. Choosing a different one also changes the connection. Esc
-leaves the connection and draft alone. The header shows **∞ Persistent** or
+For a model API, including a proxy, this turns on Crude's continuation
+instructions for the current model. The account and reasoning effort stay the
+same. Crude never sends an invented effort value to the service. An external
+agent program or a client that drives Crude owns its own requests instead.
+
+For ChatGPT, choose a model from the signed-in account. Only models that
+advertise Persistent appear. Choosing a different one also changes the
+connection. Esc leaves the connection and draft alone. The header shows **∞ Persistent** or
 **∞** when space is short. Persistent can use more tokens.
 
 This mode applies at the next model request. The main agent works through

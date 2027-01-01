@@ -72,7 +72,7 @@ func (p *PickBar) Paint(buf *surface.CellBuffer, ox, oy int, _ PaintContext) {
 		return
 	}
 	fill, ink, behind := floatingBarFill(p.tokens), p.tokens.Color(ColorFg), p.tokens.Color(ColorBg)
-	PaintRoundedRect(buf, ox, oy, r, fill, behind)
+	PaintRoundedRect(buf, ox, oy, r, fill, behind, p.tokens)
 	x, y := ox+r.X, oy+r.Y+r.H/2
 	for _, c := range p.commands {
 		if icon := c.Icon.ForFont(p.tokens.NerdFont()); icon != "" {

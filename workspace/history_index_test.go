@@ -153,3 +153,20 @@ func TestHistoryDiscoveryLivePrivacyAndExtraRoots(t *testing.T) {
 	}
 	check(1)
 }
+
+func TestHistoryDiscoveryWithoutIndex(t *testing.T) {
+	h := StartupHistory(nil, setting.App{History: setting.History{Enabled: new(true)}})
+	if _, err := h.Browse(t.Context(), sessionimport.Query{}); err != errHistoryUnavailable {
+		t.Errorf("browse: %v", err)
+	}
+	if _, err := h.Folders(t.Context(), sessionimport.Query{}); err != errHistoryUnavailable {
+		t.Errorf("folders: %v", err)
+	}
+	if _, err := h.Refresh(t.Context()); err != errHistoryUnavailable {
+		t.Errorf("refresh: %v", err)
+	}
+	h.settings.Enabled = new(false)
+	if _, err := h.Browse(t.Context(), sessionimport.Query{}); err != nil {
+		t.Errorf("disabled history: %v", err)
+	}
+}

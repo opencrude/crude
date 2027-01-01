@@ -327,6 +327,9 @@ func (ts *TokenSet) Glyphs() theme.Glyphs {
 	// Most glyphs are live theme overrides. Read only the font-dependent
 	// controls from the set resolved by Rebuild.
 	g, def := ts.theme.Glyphs, theme.DefaultGlyphs()
+	if ts.Curves() && g.CornerTL == def.CornerTL && g.CornerTR == def.CornerTR && g.CornerBL == def.CornerBL && g.CornerBR == def.CornerBR {
+		g.CornerTL, g.CornerTR, g.CornerBL, g.CornerBR = "╭", "╮", "╰", "╯"
+	}
 	g.Close, g.Errand, g.ErrandWorking = ts.lastGlyphs.Close, ts.lastGlyphs.Errand, ts.lastGlyphs.ErrandWorking
 	g.FoldExpanded, g.FoldCollapsed = ts.lastGlyphs.FoldExpanded, ts.lastGlyphs.FoldCollapsed
 	g.AccordionClosed, g.AccordionOpen = ts.lastGlyphs.AccordionClosed, ts.lastGlyphs.AccordionOpen
@@ -385,8 +388,17 @@ func (ts *TokenSet) MetricsChangedSince(version uint64) bool {
 	return ts.MetricVersion != version
 }
 
-// Chips reports that text buttons are filled chips with round ends. The ends
-// come from the icon font, and few colors cannot show the quiet fills.
+// Curves is the common shape policy. A line theme needs square joins. The
+// renderer must also support the specific primitive (font, raster or shape cell).
+func (ts *TokenSet) Curves() bool {
+	return ts != nil && ts.theme != nil && !ts.Lines() && ts.theme.Shapes != theme.SquareShapes
+}
+
+// ShapeCells reports whether the renderer understands direct shape markers.
+func (ts *TokenSet) ShapeCells() bool { return ts.Curves() && ts.theme.Shapes == theme.ShapeCells }
+
+// Chips reports whether buttons use a fill instead of brackets. A square
+// chip keeps its padding, text and hit target.
 func (ts *TokenSet) Chips() bool { return ts.NerdFont() && !ts.Lines() }
 
 // ButtonColors returns fg/bg for a button in the given interactive state.

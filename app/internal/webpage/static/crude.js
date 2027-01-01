@@ -1784,7 +1784,7 @@ class App {
 
   // scanHint is how a person gets the code of the computer.
   scanHint() {
-    return 'On your computer, open Remote in Crude and choose Use my phone. ' +
+    return 'On your computer, open Remote in Crude and choose Pair a device. ' +
       (thisDevice() === 'browser' ? 'Then open the link here.' : `Then scan the code with this ${thisDevice()}.`);
   }
 
@@ -1919,7 +1919,7 @@ class App {
           code: data, identity: data, secure: true,
           actions: [
             { label: 'They match', primary: true, run: () => { handle.answer(true); this.showWait(data, data); } },
-            { label: 'They don’t match', danger: true, run: () => handle.answer(false) },
+            { label: 'Do not pair', danger: true, run: () => handle.answer(false) },
           ],
         });
         break;

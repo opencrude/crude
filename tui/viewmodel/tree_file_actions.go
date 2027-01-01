@@ -61,7 +61,8 @@ func (m *App) handleTreeAction(a *ui.Action) (tea.Cmd, bool) {
 		return nil, true
 	}
 	if a.ID == shelltree.ActionRowMenu {
-		node, _ := a.Payload.(*filetree.TreeNode)
+		item, _ := a.Payload.(ui.TreeItem)
+		node, _ := item.Payload.(*filetree.TreeNode)
 		if node == nil {
 			return nil, true
 		}
@@ -72,9 +73,8 @@ func (m *App) handleTreeAction(a *ui.Action) (tea.Cmd, bool) {
 		return m.openRowMenu(rect, func(y int) bool { return m.tree.screen.NodeAtLocalY(y) == node }, m.treeResourceMenu(node)), true
 	}
 	path, _ := a.Payload.(string)
-	if m.tree.screen != nil {
-		paths, _ := m.tree.screen.ActionPaths(path)
-		if len(paths) > 1 && (a.ID == shelltree.ActionCopy || a.ID == shelltree.ActionDuplicate || a.ID == shelltree.ActionDelete) {
+	if m.tree.screen != nil && (a.ID == shelltree.ActionCopy || a.ID == shelltree.ActionDuplicate || a.ID == shelltree.ActionDelete) {
+		if paths := m.tree.screen.ActionPaths(path); len(paths) > 1 {
 			return m.treeGroupAction(a.ID, paths), true
 		}
 	}

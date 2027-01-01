@@ -2,8 +2,6 @@ package viewmodel
 
 import (
 	"context"
-	"slices"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -33,23 +31,20 @@ func (c *agentHeaderMenu) persistent(m *App, account string) tea.Cmd {
 		return nil
 	}
 	if persistentSelected(c.owner, c.identity) {
-		return m.editRootChoice(c.owner, func(o *setting.Category) { o.PersistentFor = "" }, func(setting.Settings) string { return "Persistent mode is off" })
+		return m.editRootChoice(c.owner, func(o *setting.Category) { o.PersistentFor = "" }, func(setting.Settings) string { return "Persistent mode is off." })
 	}
-	accounts := m.ws.AllAccounts()
-	a := accounts[account]
+	a := m.ws.AllAccounts()[account]
+	if !a.HasModelAPI() || c.identity.ModelID == "" {
+		return c.show(m, ui.QuickMenu("Persistent mode",
+			ui.ContextMenuItem{Label: "Choose a model account first.", Disabled: true},
+			ui.ContextMenuItem{Label: "Choose account", Action: c.follow(m, shellheader.AccountAction, "")}), nil)
+	}
 	if !provider.IsCodexAccount(a) {
-		var items []ui.ContextMenuItem
-		for id, other := range accounts {
-			if provider.IsCodexAccount(other) {
-				items = append(items, ui.ContextMenuItem{Label: m.ws.AccountName(id), Action: c.follow(m, persistentAction, id)})
-			}
-		}
-		if len(items) == 0 {
-			m.Feedback.NotifyInfo("Persistent mode needs a ChatGPT account. Add one in Settings.")
-			return nil
-		}
-		slices.SortFunc(items, func(a, b ui.ContextMenuItem) int { return strings.Compare(a.Label, b.Label) })
-		return c.show(m, ui.QuickMenu("Choose a ChatGPT account", items...), nil)
+		// This is a Crude setting, not a request for a provider-specific effort.
+		// Keep the connection inherited and bind only this mode to today's route.
+		return m.editRootChoice(c.owner, func(o *setting.Category) {
+			o.PersistentFor = provider.PersistentRoute(account, c.identity.ModelID)
+		}, func(setting.Settings) string { return "Persistent mode is on. Crude will keep your reasoning effort." })
 	}
 	menu := ui.QuickMenu("Persistent mode", ui.ContextMenuItem{Label: "Checking available models…", Disabled: true})
 	menu.Sections[0].SectionLabel = "Persistent uses more tokens"

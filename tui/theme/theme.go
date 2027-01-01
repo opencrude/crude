@@ -6,6 +6,17 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
+// ShapeMode is a renderer capability, not a saved theme preference. The
+// default needs only rectangular fills. No mode changes control geometry.
+type ShapeMode uint8
+
+// Shape modes identify how the renderer can draw curved UI elements.
+const (
+	SquareShapes ShapeMode = iota
+	RasterCurves           // measured cells and an image protocol
+	ShapeCells             // the renderer draws Crude's shape cells directly
+)
+
 type Theme struct {
 	Name    string
 	Colors  Colors
@@ -17,7 +28,8 @@ type Theme struct {
 	Tree    Tree
 	// Lines draws windows and panels with lines. Fills cannot separate them in
 	// a terminal with few colors.
-	Lines bool
+	Lines  bool
+	Shapes ShapeMode
 }
 
 type Tree struct {

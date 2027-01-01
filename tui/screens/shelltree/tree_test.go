@@ -55,7 +55,7 @@ func TestPaintGoldenCellBufferContract(t *testing.T) {
 			t.Fatalf("workspace root should not paint as a tree row: %q", row)
 		}
 	}
-	if strings.Contains(plain, "●") || !strings.Contains(plain, "╰╴main.go") {
+	if strings.Contains(plain, "●") || !strings.Contains(plain, "└╴main.go") {
 		t.Errorf("file label has redundant decoration:\n%s", plain)
 	}
 	// Byte-identical regression: catches a shifted indent/divider or wrong

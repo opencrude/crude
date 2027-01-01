@@ -22,6 +22,7 @@ type Page struct {
 // leaves it, it sends ActionBack.
 type PageBody interface {
 	ui.Component
+	SetTokens(*ui.TokenSet)
 	// EnterFocus is the control that takes the keyboard first, or from below
 	// when last is true.
 	EnterFocus(last bool) ui.ComponentID
@@ -51,6 +52,11 @@ func (s *Screen) SetPage(page *Page) bool {
 	}
 	if page == nil {
 		s.back = nil
+	}
+	// The body can have been constructed before graphics negotiation or a
+	// theme switch. A hidden page was not part of the last host traversal.
+	if page != nil {
+		page.Body.SetTokens(s.tokens)
 	}
 	s.page = page
 	return true

@@ -294,7 +294,7 @@ func Bind[I, O any, PI interface {
 		switch request.Method {
 		case coreprotocol.GitFetch, coreprotocol.GitPull, coreprotocol.GitPush, coreprotocol.GitMerge,
 			coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitPreviewRemoteTagDelete, coreprotocol.GitDeleteRemoteTag,
-			coreprotocol.GitApplyUndo, coreprotocol.GitApplyCommitAction, coreprotocol.GitApplyRebasePlan, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate,
+			coreprotocol.GitStartBisect, coreprotocol.GitMarkBisect, coreprotocol.GitUndoBisect, coreprotocol.GitStopBisect, coreprotocol.GitRunBisectStep, coreprotocol.GitApplyUndo, coreprotocol.GitApplyCommitAction, coreprotocol.GitApplyRebasePlan, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate,
 			coreprotocol.GitRemoteTags, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag:
 			if errors.Is(err, context.Canceled) {
 				return "cancelled"

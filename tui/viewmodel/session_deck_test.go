@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -456,4 +457,27 @@ func TestBackgroundJobsDoesNotRetainFocusAfterBlockingPanelCloses(t *testing.T) 
 func (m *App) closeSessionPanel(id string) {
 	projection := m.activeSessionDeck()
 	m.closeProjectionPanel(projection, id)
+}
+
+// Completed commands remain addressable. Repeated notices with the same
+// inventory should not pay for projecting and sorting the entire table again.
+func BenchmarkBackgroundCommandNotice(b *testing.B) {
+	app := newFullTestApp(b)
+	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"root": {SessionID: "bench", AgentID: "root", Settings: workspace.NewSessionSettingsState(setting.Settings{}, setting.Settings{}, nil)}}
+	app.AddOrchestrator("root")
+	now := time.Now()
+	jobs := make([]commandrun.Info, 2000)
+	for i := range jobs {
+		jobs[i] = commandrun.Info{Handle: fmt.Sprintf("build-%04d", len(jobs)-i), Status: commandrun.AsyncFailed, Command: "build", StartedAt: now.Add(-time.Hour), EndedAt: now.Add(-time.Minute)}
+	}
+	jobs[0].Status = commandrun.AsyncRunning
+	jobs[0].EndedAt = time.Time{}
+	app.updateSessionBackgroundJobs("root", jobs, now)
+	if app.sessions.projections.jobs.RunningCount() != 1 {
+		b.Fatal("missing active job")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		app.updateSessionBackgroundJobs("root", jobs, now)
+	}
 }

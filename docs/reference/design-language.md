@@ -20,8 +20,25 @@ owner for all screens.
 - Filled rows below each other are one place with four corners.
 - A fill keeps one column from the side of its panel, so a selection lies in the
   panel and does not touch it.
-- Crude's own font draws the corners of a place. Without that font a place has
-  plain ends. With few colors a drop has brackets.
+## Shapes follow the renderer
+
+The component chooses a place, a drop or a panel. It never tests a terminal
+name, a screen width or a pointing device to infer drawing support. The same
+layout, content, focus, selection, and hit targets work at every level.
+
+- `theme.ShapeMode` is live display state. The safe starting point is
+  `SquareShapes`. Draw straight fills, joins, dividers, meters and thumbs.
+  Never approximate a curve with steps. Icons are an independent capability.
+- `RasterCurves` requires a confirmed image protocol and a drawable cell size.
+  The shell draws smooth panel edges. Crude's font can soften places and the
+  icon font can round drops. Missing glyphs still get square ends.
+- `ShapeCells` means the renderer itself implements the shape instructions,
+  as the browser does for touch controls, independently of image negotiation.
+  A renderer must opt in explicitly. A narrow external terminal is not one.
+- `TokenSet.Curves` applies the shared policy. Line mode stays square.
+  `TokenSet.ShapeCells` also checks the direct drawing capability. New
+  renderers should implement these same primitives, not new screen layouts.
+  This applies to interface geometry, not letters, icons or document artwork.
 
 ## Color says that something happened
 

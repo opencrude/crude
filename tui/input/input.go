@@ -91,7 +91,7 @@ type CmdInfo struct {
 var availableCmds = []CmdInfo{
 	{Name: "plan", Label: "plan", Desc: "Plan mode: investigate and review a plan before implementation", Args: true},
 	{Name: "goal", Label: "goal", Desc: "Set or view a goal the agent pursues until a verifier confirms it", Args: true},
-	{Name: "persistent", Label: "persistent", Desc: "Keep working through feedback and waits with Codex"},
+	{Name: "persistent", Label: "persistent", Desc: "Keep working through feedback and waits"},
 	{Name: "loop", Label: "loop", Desc: "Schedule and manage recurring session prompts in the core", Args: true},
 	{Name: "history", Label: "history", Desc: "Search and reuse prompts with their attachments"},
 	{Name: "compact", Label: "compact", Desc: "Summarize older conversation history to free context"},
@@ -984,7 +984,7 @@ func (m Model) PaintShell(buf *surface.CellBuffer, ox, oy, width, height int, ct
 		// and the Send button are mounted controls.
 		field.X += ox
 		field.Y += oy
-		ui.PaintRoundedRect(buf, 0, 0, field, bg, m.tokens.Color(ui.ColorBg))
+		ui.PaintRoundedRect(buf, 0, 0, field, bg, m.tokens.Color(ui.ColorBg), m.tokens)
 	} else if draftH := m.draftHeight(height); draftH < height {
 		_, _, border = m.tokens.InputColors(ui.ResolveControlState(false, ctx.Focused, false, false, ctx.Hovered))
 		ui.PaintOutline(buf, ui.Rect{X: ox, Y: oy + top, W: width, H: height - top}, m.tokens, border, bg)

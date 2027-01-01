@@ -29,6 +29,16 @@ type Account struct {
 	Connection Template          `json:"connection"`
 }
 
+// HasModelAPI reports whether Crude, rather than an external application,
+// builds this account's model requests. No credentials or network calls are needed.
+func (a Account) HasModelAPI() bool {
+	if a.ProviderID == "" {
+		return false
+	}
+	id, ok := canonicalProtocolID(a.Connection.StandardForModel("", a.ProviderID))
+	return ok && (&Provider{StandardName: id}).HasModelAPI()
+}
+
 // NewAccountID produces an unpredictable stable identity for a new account.
 func NewAccountID() (string, error) { return randomHex(16) }
 

@@ -38,8 +38,8 @@ var voiceRoutes = []struct {
 	title string
 }{
 	{"conversation", voice.Realtime, "Live conversation"},
-	{"speech", voice.Speech, "Speech"},
-	{"transcription", voice.Transcription, "Listening"},
+	{"speech", voice.Speech, "Reading aloud"},
+	{"transcription", voice.Transcription, "Dictation and transcription"},
 }
 
 const voiceAutomatic = "Automatic"
@@ -53,23 +53,23 @@ func (m *Model) buildVoiceForm(current setting.Voice) *ui.FormModel {
 			"Your voice choices follow you into every project. Change them in Application settings."))
 	}
 	fields := []*ui.FieldState{
-		ui.SelectFieldState(fieldVoiceEngine, "Conversation", current.Engine, []ui.FormOption{
+		ui.SelectFieldState(fieldVoiceEngine, "Call mode", current.Engine, []ui.FormOption{
 			{ID: "", Label: voiceAutomatic},
 			{ID: setting.VoiceEngineRealtime, Label: "Live audio"},
-			{ID: setting.VoiceEngineRelay, Label: "Separate services"},
-		}, "Live audio answers at once, in both directions. Separate services listen first, then read the reply of the agent."),
-		ui.SegmentedFieldState(fieldVoiceTurns, "Turns", []ui.FormOption{
+			{ID: setting.VoiceEngineRelay, Label: "Listen, then reply"},
+		}, "Live audio lets you talk back and forth. Listen, then reply converts your speech to text and reads the answer aloud."),
+		ui.SegmentedFieldState(fieldVoiceTurns, "Microphone", []ui.FormOption{
 			{ID: "", Label: "Hands-free"},
 			{ID: setting.VoiceTurnsPushToTalk, Label: "Push to talk"},
-		}, current.Turns, "Hands-free lets you interrupt a reply. With push to talk, select End turn or press Ctrl+Alt+V to send."),
+		}, current.Turns, "In hands-free mode, speak to interrupt a reply. With push to talk, select Send when you finish speaking."),
 		ui.BoolFieldState(fieldVoiceRead, "Read replies aloud", current.ReadsReplies(), "Read new replies in the active chat when you are not talking."),
-		ui.BoolFieldState(fieldVoiceHear, "Send your voice", current.SendsVoice(), "If the agent can hear audio, Crude saves your spoken request with the text. Turn this off to send text only."),
+		ui.BoolFieldState(fieldVoiceHear, "Include audio in chat", current.SendsVoice(), "For models that accept audio, Crude saves and sends your recording with the transcript. Turn this off to send only text to the agent."),
 		voiceLanguageField(current.Language),
-		ui.SegmentedFieldState(fieldVoiceAgents, "Agents can", []ui.FormOption{
+		ui.SegmentedFieldState(fieldVoiceAgents, "Agent voice access", []ui.FormOption{
 			{ID: "", Label: "Speak and listen"},
-			{ID: setting.VoiceAgentsSpeak, Label: "Speak"},
-			{ID: setting.VoiceAgentsOff, Label: "Neither"},
-		}, current.Agents, "Agents can talk to you, ask aloud, listen and record. Your permission mode applies. You always see an open microphone and can stop it."),
+			{ID: setting.VoiceAgentsSpeak, Label: "Speak only"},
+			{ID: setting.VoiceAgentsOff, Label: "Off"},
+		}, current.Agents, "Choose whether agents can speak or use the microphone to listen and record. Your permission settings still apply."),
 	}
 	routes := map[string]setting.VoiceRoute{"conversation": current.Conversation, "speech": current.Speech, "transcription": current.Transcription}
 	for _, r := range voiceRoutes {
@@ -85,7 +85,7 @@ func (m *Model) buildVoiceForm(current setting.Voice) *ui.FormModel {
 }
 
 func voiceLanguageField(value string) *ui.FieldState {
-	field := ui.TextFieldState(fieldVoiceLanguage, "Language you speak", value, "A two-letter code, such as en or de, helps transcription. Leave this empty to detect it.")
+	field := ui.TextFieldState(fieldVoiceLanguage, "Spoken language", value, "Enter a language code, such as en for English or de for German. Leave it blank for automatic detection.")
 	field.Placeholder = "Detect automatically"
 	field.Validator = func(v ui.FieldValue) []string {
 		code := strings.ToLower(strings.TrimSpace(v.String()))
@@ -249,23 +249,23 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 	if route.AccountID != "" && chosen == nil {
 		accounts = append(accounts, ui.FormOption{ID: route.AccountID, Label: "Removed account"})
 	}
-	description := "Choose the account that does this."
+	description := "Choose which account to use for this service."
 	if route.AccountID == "" && len(candidates) > 0 {
-		description = "Choose an account to set the model, voice and style yourself."
+		description = "Choose an account to change the model or voice."
 		if kind == voice.Transcription {
-			description = "Choose an account to set the model yourself."
+			description = "Choose an account to change the model."
 		}
 		if len(candidates) > 1 {
-			description = "Automatic uses the account of the agent if it can do this. " + description
+			description = "Automatic uses the agent’s account when it supports this service. " + description
 		} else if model := candidates[0].Model; model != "" {
-			description = "Automatic uses " + candidates[0].Service.ModelName(model) + ", the best model for this now. " + description
+			description = "Automatic uses " + candidates[0].Service.ModelName(model) + ". " + description
 		}
 	}
 	if chosen != nil && chosen.Service.Probe {
 		description = "Check that this server supports the selected voice model."
 	}
 	if len(offers) == 0 {
-		description = "No connected account offers this yet. Add an account in Accounts."
+		description = "No account supports this service. Add one in Accounts."
 	}
 	fields := []*ui.FieldState{ui.SelectFieldState(voiceField(key, "account"), "Account", route.AccountID, accounts, description)}
 	if chosen == nil || route == (setting.VoiceRoute{}) {
@@ -274,9 +274,9 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 	service := chosen.Service
 	if len(service.Models) > 0 || service.List != nil {
 		models := m.voiceModelOptions(*chosen, route.Model)
-		hint := "Automatic uses the best current model for this job, and changes when a better one replaces it. Your own choice stays."
+		hint := "Automatic follows the recommended model. Select a model to keep using it."
 		if service.AutomaticModel(now) == "" {
-			hint = "Open this to load the models of the account, or enter a model ID."
+			hint = "Open the list to see available models, or enter a model ID."
 		}
 		fields = append(fields, ui.ModelFieldState(voiceField(key, "model"), "Model", route.Model, models, hint))
 	} else {
@@ -287,11 +287,11 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 	}
 	model := defaultString(route.Model, service.AutomaticModel(now))
 	if options := m.voiceOptions(*chosen, model); len(options) > 0 {
-		field := ui.SelectFieldState(voiceField(key, "voice"), "Voice", route.Voice, options, "Automatic uses a voice that fits the name of the agent. You can also enter the ID of a voice you made with the provider.")
+		field := ui.SelectFieldState(voiceField(key, "voice"), "Voice", route.Voice, options, "Automatic chooses a voice for each agent. Select a voice or enter a custom voice ID.")
 		field.AllowCustomValue, field.Placeholder = true, "Choose or enter a voice ID"
 		fields = append(fields, field)
 	} else {
-		field := ui.TextFieldState(voiceField(key, "voice"), "Voice", route.Voice, "Leave this empty for the standard voice, or enter an ID from the voice list of the provider.")
+		field := ui.TextFieldState(voiceField(key, "voice"), "Voice", route.Voice, "Enter a voice ID from your provider, or leave this blank for the default voice.")
 		field.Placeholder = voiceAutomatic
 		fields = append(fields, field)
 	}
@@ -302,7 +302,7 @@ func (m *Model) voiceRouteFields(key string, kind voice.Kind, route setting.Voic
 		}
 		fields = append(fields, ui.SelectFieldState(voiceField(key, "style"), "Style", route.Style, options, "How the voice sounds."))
 	} else if service.StyleFor(model) != "" || kind == voice.Realtime {
-		field := ui.TextFieldState(voiceField(key, "style"), "Style", route.Style, "How to speak, in your words: calm and slow, cheerful, a news reader.")
+		field := ui.TextFieldState(voiceField(key, "style"), "Style", route.Style, "Describe how to speak. For example, use a calm voice and speak slowly.")
 		field.Placeholder = voiceAutomatic
 		fields = append(fields, field)
 	}
@@ -345,7 +345,7 @@ func automaticAccount(offers, candidates []voice.Choice) string {
 	case len(offers) > 0:
 		return "Choose an account"
 	default:
-		return "No account offers this yet"
+		return "No compatible account"
 	}
 }
 

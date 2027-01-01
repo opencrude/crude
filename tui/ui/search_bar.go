@@ -134,6 +134,6 @@ func searchBarText(r Rect) Rect {
 // paintSearchBar draws the shape of a search bar: a rounded fill with its
 // icon at the start.
 func paintSearchBar(buf *surface.CellBuffer, originX, originY int, r Rect, icon string, fill, behind cell.Color, tokens *TokenSet) {
-	PaintRoundedRect(buf, originX, originY, r, fill, behind)
+	PaintRoundedRect(buf, originX, originY, r, fill, behind, tokens)
 	PaintIcon(buf, originX+r.X+searchBarPad, originY+r.Y+searchBarText(r).Y, icon, tokens.Color(ColorMuted), fill, true, false)
 }

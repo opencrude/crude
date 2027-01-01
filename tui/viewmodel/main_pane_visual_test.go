@@ -79,7 +79,7 @@ type mainPaneVisualModel struct {
 
 func (m *mainPaneVisualModel) Init() tea.Cmd {
 	if os.Getenv("CRUDE_VISUAL_MAIN_PANES") == "restore" {
-		return tea.Batch(m.App.Init(), m.App.probeTerminalImages())
+		return m.App.Init()
 	}
 	return tickCmd()
 }

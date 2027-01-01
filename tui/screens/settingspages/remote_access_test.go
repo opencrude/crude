@@ -478,7 +478,7 @@ func TestRemoteAccessPairingJourney(t *testing.T) {
 		}
 
 		plain = remoteSettingsPlain(t, s, ui.Size{W: 124, H: 48})
-		if !strings.Contains(plain, "Cancel") || !strings.Contains(plain, "████████") || strings.Contains(plain, a.view.URL) || !strings.Contains(plain, "Scan this with your phone") {
+		if !strings.Contains(plain, "Cancel") || !strings.Contains(plain, "████████") || strings.Contains(plain, a.view.URL) || !strings.Contains(plain, "Scan the code with your phone") {
 			t.Fatalf("missing scan or link: %s", plain)
 		}
 		plain = remoteSettingsPlain(t, s, ui.Size{W: 42, H: 19})
@@ -503,7 +503,7 @@ func TestRemoteAccessPairingJourney(t *testing.T) {
 			if strings.Contains(plain, "████") {
 				t.Fatalf("QR still visible during comparison at %+v", size)
 			}
-			for _, want := range []string{"Phone", "🐶 🌵 🚲 🎈", "They match", "They don't match"} {
+			for _, want := range []string{"Phone", "🐶 🌵 🚲 🎈", "They match", "Do not pair"} {
 				if !strings.Contains(plain, want) {
 					t.Fatalf("missing %q at %+v:\n%s", want, size, plain)
 				}
@@ -524,7 +524,7 @@ func TestRemoteAccessPairingJourney(t *testing.T) {
 		if accept, ok := a.decided["req-1"]; !ok || !accept {
 			t.Fatalf("decision %v", a.decided)
 		}
-		if plain := remoteSettingsPlain(t, s, ui.Size{W: 88, H: 32}); !strings.Contains(plain, "One moment") || strings.Contains(plain, "Phone is paired") {
+		if plain := remoteSettingsPlain(t, s, ui.Size{W: 88, H: 32}); !strings.Contains(plain, "Waiting for the other device") || strings.Contains(plain, "Phone is paired") {
 			t.Fatalf("acceptance is not confirmation from the device: %s", plain)
 		}
 		a.view.Devices = append(a.view.Devices, coreprotocol.RemoteDevice{ID: "phone", Name: "Phone", Fingerprint: "phone-pin", CreatedAt: time.Now()})

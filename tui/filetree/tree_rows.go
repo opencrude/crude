@@ -46,14 +46,47 @@ func PaintConfigFromTheme(th *theme.Theme) PaintConfig {
 	return cfg
 }
 
+// RowProjection retains the immutable row identities used for paint and input.
+// A cursor, a hover, or a status change updates the live nodes, not this slice.
+// A new model can have the same revision; a reordering can keep the same length.
+type RowProjection struct {
+	model    *Model
+	revision uint64
+	items    []ui.TreeItem
+}
+
+// PreparedRows adopts the worker's rows for the model that produced them.
+func PreparedRows(model *Model, items []ui.TreeItem) RowProjection {
+	if model == nil || len(items) != model.VisibleNodeCount() {
+		return RowProjection{}
+	}
+	return RowProjection{model: model, revision: model.RowRevision(), items: items}
+}
+
+// Rows returns the read-only rows and whether this call replaced the projection.
+func (p *RowProjection) Rows(model *Model) ([]ui.TreeItem, bool) {
+	if model == nil {
+		changed := p.model != nil
+		*p = RowProjection{}
+		return nil, changed
+	}
+	revision := model.RowRevision()
+	if p.model == model && p.revision == revision {
+		return p.items, false
+	}
+	*p = RowProjection{model: model, revision: revision, items: TreeItems(model)}
+	return p.items, true
+}
+
 // TreeItems projects visible file-tree nodes into ui.TreeItem values.
 func TreeItems(model *Model) []ui.TreeItem {
 	if model == nil {
 		return nil
 	}
-	nodes := model.VisibleNodes()
-	items := make([]ui.TreeItem, 0, len(nodes))
-	for _, node := range nodes {
+	model.mu.RLock()
+	defer model.mu.RUnlock()
+	items := make([]ui.TreeItem, 0, len(model.visibleNodes))
+	for _, node := range model.visibleNodes {
 		if node == nil {
 			continue
 		}
@@ -309,8 +342,9 @@ func paintBranches(buf *surface.CellBuffer, x, y, count, step int, node *TreeNod
 	if count <= 0 {
 		return x
 	}
-	vertical, branch, last, arm := '│', '├', '╰', '╴'
-	if tokens.Glyphs().BorderV == "|" {
+	glyphs := tokens.Glyphs()
+	vertical, branch, last, arm := '│', '├', ui.FirstRune(glyphs.CornerBL, '└'), '╴'
+	if glyphs.BorderV == "|" {
 		vertical, branch, last, arm = '|', '|', '`', '-'
 	}
 	if !node.hasNextSibling {

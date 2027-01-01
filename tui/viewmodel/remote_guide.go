@@ -28,7 +28,7 @@ func (m *App) openRemoteGuide(page string) {
 	title, body := "Add a computer", remotesscreen.GuideBody(s.add)
 	width, height := remotesscreen.GuideWidth, remotesscreen.GuideHeight
 	if page == remotePagePair {
-		title, body = "Use my phone", s.host.body
+		title, body = "Pair a device", s.host.body
 		width, height = remotesscreen.GuideScanWidth, remotesscreen.GuideScanHeight
 	}
 	w, h := min(width, max(1, m.width-4)), min(height, max(1, m.height-2))

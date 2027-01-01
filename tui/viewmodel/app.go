@@ -521,6 +521,10 @@ func (m *App) SetProgram(p *tea.Program) {
 		}
 	}
 	if p != nil {
+		// A size supplied before attachment can lay out an embedded shell, but
+		// its returned probe command may never have reached this terminal. Let
+		// the first real size negotiate with the new output, even at the same size.
+		m.terminals.images.started = false
 		// Embedded shells don't necessarily run the desktop CLI bootstrap.
 		// Join the same process-wide compiler on a worker before the first
 		// document. No file, workspace state or UI result is retained.

@@ -27,7 +27,7 @@ func TestSidebarSearchStartsAndPanelCommands(t *testing.T) {
 		{activityFiles, nil, []string{"New file", "New folder", "Paste", "Focus search", "Refresh", "Collapse folders", "Hide hidden files"}},
 		{activityAgents, []string{"New chat"}, []string{"New chat", "New incognito chat", "New chat with", "Show all chats"}},
 		{activityWorkspaces, []string{"New workspace"}, []string{"New workspace", "Refresh recent workspaces"}},
-		{activityRemotes, []string{"Add a computer", "Use my phone"}, []string{"Add a computer", "Use my phone", "Refresh"}},
+		{activityRemotes, []string{"Add a computer", "Pair a device"}, []string{"Add a computer", "Pair a device", "Refresh"}},
 	} {
 		for _, via := range []string{"pointer", "keyboard"} {
 			t.Run(tc.view.Label()+"/"+via, func(t *testing.T) {

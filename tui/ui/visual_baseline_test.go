@@ -280,28 +280,28 @@ func TestVisualBaseline_WindowFrame_BorderCells(t *testing.T) {
 	buf := surface.NewCellBuffer(20, 8)
 	frame.Paint(buf, 0, 0, PaintContext{Theme: th})
 
-	// Top-left corner should be ╭ (U+256D).
+	// Top-left corner should be ┌ (U+250C).
 	topLeft := buf.Get(0, 0)
-	if topLeft.Char != '╭' {
-		t.Errorf("top-left corner: got %U, want ╭", topLeft.Char)
+	if topLeft.Char != '┌' {
+		t.Errorf("top-left corner: got %U, want ┌", topLeft.Char)
 	}
 
-	// Top-right corner should be ╮ (U+256E).
+	// Top-right corner should be ┐ (U+2510).
 	topRight := buf.Get(19, 0)
-	if topRight.Char != '╮' {
-		t.Errorf("top-right corner: got %U, want ╮", topRight.Char)
+	if topRight.Char != '┐' {
+		t.Errorf("top-right corner: got %U, want ┐", topRight.Char)
 	}
 
-	// Bottom-left corner should be ╰ (U+2570).
+	// Bottom-left corner should be └ (U+2514).
 	bottomLeft := buf.Get(0, 7)
-	if bottomLeft.Char != '╰' {
-		t.Errorf("bottom-left corner: got %U, want ╰", bottomLeft.Char)
+	if bottomLeft.Char != '└' {
+		t.Errorf("bottom-left corner: got %U, want └", bottomLeft.Char)
 	}
 
-	// Bottom-right corner should be ╯ (U+256F).
+	// Bottom-right corner should be ┘ (U+2518).
 	bottomRight := buf.Get(19, 7)
-	if bottomRight.Char != '╯' {
-		t.Errorf("bottom-right corner: got %U, want ╯", bottomRight.Char)
+	if bottomRight.Char != '┘' {
+		t.Errorf("bottom-right corner: got %U, want ┘", bottomRight.Char)
 	}
 }
 

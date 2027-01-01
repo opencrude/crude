@@ -40,12 +40,12 @@ func newRemotesPanel(t *testing.T, w, h int, page string) *remotesPanel {
 
 func (p *remotesPanel) publish(page string) {
 	p.screen.SetItems([]ui.ListItem{{ID: "remote:local", Label: "Local", Subtitle: "This computer", Active: true}})
-	p.screen.SetStarts(activitylist.Start{Icon: ui.AddIcon, Label: "Add a computer"}, activitylist.Start{Icon: ui.PhoneIcon, Label: "Use my phone"})
+	p.screen.SetStarts(activitylist.Start{Icon: ui.AddIcon, Label: "Add a computer"}, activitylist.Start{Icon: ui.PhoneIcon, Label: "Pair a device"})
 	switch page {
 	case "add":
 		p.screen.SetPage(&activitylist.Page{Title: "Add a computer", Body: p.add})
 	case "pair":
-		p.screen.SetPage(&activitylist.Page{Title: "Use my phone", Body: p.pair})
+		p.screen.SetPage(&activitylist.Page{Title: "Pair a device", Body: p.pair})
 	default:
 		p.screen.SetPage(nil)
 	}
@@ -77,12 +77,12 @@ func TestOpenPageReplacesOnlyTheRemoteList(t *testing.T) {
 		p := newRemotesPanel(t, 38, height, "")
 		for _, page := range []string{"add", "pair"} {
 			list := strings.Split(p.text(), "\n")
-			if !strings.Contains(list[0], "Search") || !strings.Contains(list[1], "Add a computer") || !strings.Contains(list[2], "Use my phone") || !strings.Contains(list[4], "Local") {
+			if !strings.Contains(list[0], "Search") || !strings.Contains(list[1], "Add a computer") || !strings.Contains(list[2], "Pair a device") || !strings.Contains(list[4], "Local") {
 				t.Fatalf("remote list: %q", list)
 			}
 			p.publish(page)
 			text := p.text()
-			title, other := "Add a computer", "Use my phone"
+			title, other := "Add a computer", "Pair a device"
 			if page == "pair" {
 				title, other = other, title
 			}
@@ -168,7 +168,7 @@ func TestBothScreensShowTheSameOrderedCode(t *testing.T) {
 		p.add.ShowComparison(emoji, names, true)
 		p.pair.SetState(PairState{Local: true, Loaded: true, View: coreprotocol.RemoteAccessView{URL: "https://studio", Fingerprint: testPin, Config: coreprotocol.RemoteAccessConfig{Enabled: true}, Pairing: coreprotocol.RemotePairing{Open: true, ExpiresAt: now.Add(time.Minute), Requests: []coreprotocol.RemotePairingRequest{{ID: "first", Name: "Laptop", Emoji: emoji, EmojiNames: names}}}}}, now)
 		text := p.text()
-		if !strings.Contains(strings.Join(strings.Fields(text), " "), strings.Join(emoji, " ")) || !strings.Contains(text, "Bear") || strings.Contains(text, "Details") || !strings.Contains(text, "They match") || !strings.Contains(text, "They don't match") {
+		if !strings.Contains(strings.Join(strings.Fields(text), " "), strings.Join(emoji, " ")) || !strings.Contains(text, "Bear") || strings.Contains(text, "Details") || !strings.Contains(text, "They match") || !strings.Contains(text, "Do not pair") {
 			t.Fatalf("%s obscured a decision or its proof:\n%s", section, text)
 		}
 	}
@@ -195,5 +195,46 @@ func TestPairingShowsOnlyTheDeviceItWillDecide(t *testing.T) {
 			t.Fatal("wrong request still has an action")
 		}
 		p.pair.HandleAction(ui.EventContext{}, ui.Action{ID: ActionHostNext})
+	}
+}
+
+func TestPairingLinkAndErrorStayReachable(t *testing.T) {
+	p := newRemotesPanel(t, 38, 40, "add")
+	p.host.Focus(p.add.EnterFocus(false))
+	for _, size := range [][2]int{{70, 18}, {38, 12}, {31, 10}, {70, 18}} {
+		p.w, p.h = size[0], size[1]
+		p.host.Resize(p.w, p.h)
+		p.add.SetPhase(AddIdle, "", false)
+		plain := p.text()
+		words := strings.Join(strings.Fields(plain), " ")
+		for _, want := range []string{"Pair a device", "Copy link", "Pairing link"} {
+			if !strings.Contains(words, want) {
+				t.Fatalf("missing %q: %s", want, plain)
+			}
+		}
+		if p.add.formRect.X != p.add.textRect.X || p.add.barRect.X != p.add.formRect.X || p.add.formRect.W != p.add.textRect.W {
+			t.Fatal("instructions, field and action are not aligned")
+		}
+		p.add.SetPhase(AddIdle, strings.Repeat("The other computer is not ready. ", 15), true)
+		plain = p.text()
+		if p.add.formRect.H < 2 || p.add.barRect.H == 0 || !strings.Contains(plain, "Pairing link") || !strings.Contains(plain, "Pair") || !strings.Contains(plain, "The other") {
+			t.Fatalf("error hides retry at %v: %s", size, plain)
+		}
+	}
+}
+
+func TestReopenedPageUsesCurrentRenderer(t *testing.T) {
+	p := newRemotesPanel(t, 48, 18, "")
+	for _, mode := range []theme.ShapeMode{theme.RasterCurves, theme.SquareShapes} {
+		th := theme.DefaultMidnight()
+		th.Shapes = mode
+		th.Tree.Config.UseNerdFont = new(true)
+		p.host.SetTheme(th)
+		p.publish("add")
+		text := p.text()
+		if got := strings.ContainsRune(text, '\ue0b6'); got != (mode == theme.RasterCurves) {
+			t.Fatalf("mode %v: wrong button shape: %s", mode, text)
+		}
+		p.publish("")
 	}
 }

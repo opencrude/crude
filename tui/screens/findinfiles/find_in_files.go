@@ -942,7 +942,7 @@ func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.Paint
 	if !s.phone {
 		s.paintDesktop(buf, ox, oy)
 	} else if !s.replaceBox.Empty() {
-		ui.PaintRoundedRect(buf, ox, oy, s.replaceBox, ui.FilterSurface(s.tokens), bg)
+		ui.PaintRoundedRect(buf, ox, oy, s.replaceBox, ui.FilterSurface(s.tokens), bg, s.tokens)
 	}
 	if state, ok := s.emptyState(); ok && !s.emptyRect.Empty() {
 		state.Paint(buf, ox, oy, s.emptyRect, s.tokens, bg, s.phone)

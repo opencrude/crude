@@ -88,7 +88,7 @@ func TestPickerPaintsCompactCardsWithSwitchesAndOneSettingsButton(t *testing.T) 
 	if top, _, _ := strings.Cut(paint, "\n"); strings.Contains(paint, "MCPs") || !strings.Contains(top, "Search") {
 		t.Fatalf("the search is not the first row, or tabs are back:\n%s", paint)
 	}
-	for _, want := range []string{"Code review", "Project guide", "Reviews diffs for", "Off in Settings", "Automatic · All workspaces", "Install & manage", "╭", "╰"} {
+	for _, want := range []string{"Code review", "Project guide", "Reviews diffs for", "Off in Settings", "Automatic · All workspaces", "Install & manage", "┌", "└"} {
 		if !strings.Contains(paint, want) {
 			t.Fatalf("missing %q:\n%s", want, paint)
 		}
@@ -117,7 +117,7 @@ func TestPickerPaintsCompactCardsWithSwitchesAndOneSettingsButton(t *testing.T) 
 		return strings.TrimSpace(text.String())
 	}
 	last := review.Y + 1 + descriptionLines
-	if !strings.HasPrefix(row(review.Y+2), "word") || !strings.HasPrefix(row(last-1), "word") || !strings.HasSuffix(row(last), "…") || p.buf.Get(review.X, last+1).Char != '╰' {
+	if !strings.HasPrefix(row(review.Y+2), "word") || !strings.HasPrefix(row(last-1), "word") || !strings.HasSuffix(row(last), "…") || p.buf.Get(review.X, last+1).Char != '└' {
 		t.Fatalf("description does not fill %d rows inside the card:\n%s\n%s", descriptionLines, row(review.Y+2), row(last))
 	}
 	// The switch knob is a square of painted cells, never a dot glyph.
@@ -343,7 +343,7 @@ func TestPickerEmptyStateGuidesWhereToStart(t *testing.T) {
 	rows := strings.Split(paint, "\n")
 	top, bottom := -1, -1
 	for y := list.Y; y < list.Y+list.H; y++ {
-		if strings.ContainsAny(rows[y], "╭╰│") {
+		if strings.ContainsAny(rows[y], "┌└│") {
 			t.Fatalf("the guide is a box inside the window:\n%s", paint)
 		}
 		if strings.TrimSpace(rows[y]) == "" {

@@ -29,7 +29,7 @@ import (
 func hostOnBrowser(t *testing.T, app *App) <-chan bool {
 	t.Helper()
 	requests := make(chan bool, 64)
-	app.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), NerdFont: true, Keyboard: func(mode byte) { requests <- mode != 0 }})
+	app.ConfigureHostedTerminal(&hostterm.Terminal{Context: t.Context(), NerdFont: true, ShapeCells: true, Keyboard: func(mode byte) { requests <- mode != 0 }})
 	return requests
 }
 

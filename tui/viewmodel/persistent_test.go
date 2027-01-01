@@ -198,3 +198,67 @@ func TestPersistentRequiresExplicitEligibleRoute(t *testing.T) {
 		t.Fatal("model selection started inference, changed access or retained Persistent on the wrong model")
 	}
 }
+
+// A proxy can serve Responses without offering ChatGPT's signed-in catalog.
+// Crude must keep the actual connection and effort, not send a made-up value.
+func TestPersistentProxyKeepsModelAndEffort(t *testing.T) {
+	server := providersim.New(t)
+	requests := make(chan providersim.Request, 8)
+	server.Respond(func(r providersim.Request) providersim.Turn { requests <- r; return simulatedAnswer("done") })
+	runtime := remoteJourneyRuntimeConfig(t, server.BaseURL(providersim.Responses), func(cfg *session.Config) {
+		a := cfg.Accounts["test"]
+		a.ProviderID = "proxy"
+		a.Connection.APIStandard = "openai-responses"
+		a.Label = "Proxy"
+		cfg.Accounts["test"] = a
+	})
+	one := newRemoteJourneyShell(t, runtime, t.TempDir())
+	app := one.app
+	app.onboarding.trust.askedOwner = app.ws
+	app.onboarding.trust.askedGen = app.workspaces.switchGen.Load()
+	id := remoteJourneyCreate(t, one)
+	paneJourneySize(app, 130, 34)
+	app.setFocusInput()
+	clickAgentSelector(t, app, shellheader.EffortAction)
+	chooseMenuItem(t, app, "High")
+	app.composer.input.SetInput("unfinished draft")
+	clickAgentSelector(t, app, shellheader.EffortAction)
+	chooseMenuItem(t, app, "Persistent")
+	check := func(on bool) {
+		t.Helper()
+		app.paintShellFrame()
+		got := app.ws.AgentModelIdentity(id)
+		if got.AccountID != "test" || got.ModelID != "test-model" || persistentSelected(app.ActiveSession, got) != on || strings.Contains(rowText(app, app.frameTopRow()), "∞ Persistent") != on || app.agentAccess(id) != "Manual" {
+			t.Fatalf("Persistent=%v not reflected for proxy: %s", on, rowText(app, app.frameTopRow()))
+		}
+		if app.composer.input.Value() != "unfinished draft" || app.LastContextMenu != nil || len(requests) != 0 {
+			t.Fatal("mode change damaged the draft, sent a request or opened an unrelated account picker")
+		}
+		generation := app.ws.AgentActivity(id).Status.TurnGeneration
+		app.setFocusInput()
+		rowJourneyKey(t, app, tea.KeyEnter)
+		select {
+		case req := <-requests:
+			var body struct {
+				Reasoning struct {
+					Effort string `json:"effort"`
+				} `json:"reasoning"`
+				Model string `json:"model"`
+			}
+			if err := json.Unmarshal(req.Raw, &body); err != nil || body.Model != "test-model" || body.Reasoning.Effort != "high" || strings.Contains(string(req.Raw), "persistent_mode") != on {
+				t.Fatalf("Persistent=%v: model %q, effort %q, guidance=%v", on, body.Model, body.Reasoning.Effort, strings.Contains(string(req.Raw), "persistent_mode"))
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatal("no inference")
+		}
+		remoteJourneyUntil(t, []remoteJourneyShell{one}, func() bool {
+			status := app.ws.AgentActivity(id).Status
+			return status.TurnGeneration > generation && status.Phase == statuscenter.AgentCompleted
+		})
+	}
+	check(true)
+	app.composer.input.SetInput("/persistent unfinished draft")
+	app.setFocusInput()
+	rowJourneyKey(t, app, tea.KeyEnter)
+	check(false)
+}

@@ -38,6 +38,9 @@ func (w *Workspace) PrepareHistoryLatest(entry sessionimport.Entry) func(context
 	discovery := w.HistoryDiscovery()
 	dir := filepath.Join(w.WorkspaceDir, "sessions")
 	return func(ctx context.Context) (HistoryOpening, error) {
+		if discovery.index == nil {
+			return HistoryOpening{}, errHistoryUnavailable
+		}
 		c := discovery.catalog(false)
 		opened, err := discovery.index.Latest(ctx, c, entry)
 		if err != nil {
@@ -56,6 +59,9 @@ func (w *Workspace) PrepareHistoryLatest(entry sessionimport.Entry) func(context
 // PrepareHistorySave captures the same workspace generation as a session
 // open. The worker does not install a runtime or change the selected chat.
 func (w *Workspace) PrepareHistorySave(in HistorySaveRequest) (func(context.Context) (HistorySaved, error), error) {
+	if w.historyIndex == nil {
+		return nil, errHistoryUnavailable
+	}
 	if in.Version == "" || in.Entry.Store == "" {
 		return nil, sessionimport.ErrSourceChanged
 	}
@@ -115,6 +121,9 @@ type HistoryContinuationResult struct {
 // PrepareHistoryContinuation captures a session using the ordinary settings
 // operation. The caller publishes the returned snapshot on the actor.
 func (w *Workspace) PrepareHistoryContinuation(in HistoryContinuationRequest) (*SessionSettingsOperation, error) {
+	if in.Original && w.historyIndex == nil {
+		return nil, errHistoryUnavailable
+	}
 	op, err := w.prepareSessionSettings(in.SessionID)
 	if err != nil {
 		return nil, err

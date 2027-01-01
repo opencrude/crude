@@ -251,7 +251,7 @@ func (p *PairDevice) Steps() ([]string, int) {
 	case stagePaired:
 		step = 2
 	}
-	return []string{"Scan", "Same pictures", "Ready"}, step
+	return []string{"Share link", "Verify", "Ready"}, step
 }
 
 // Scene shows both devices when neither the scan code nor the pictures do.
@@ -351,9 +351,9 @@ func (p *PairDevice) words(qr bool) (title, text string, role ui.SemanticColor) 
 		if !Comparable(p.current()) {
 			return title, "This device sent no code to compare. Do not pair it.", ui.ColorFg
 		}
-		return title, "Does the other screen show the same pictures?", ui.ColorFg
+		return title, "Do all four pictures match in the same order?", ui.ColorFg
 	case stageFinishing:
-		return "One moment…", "If the other screen asks, choose They match there.", ui.ColorFg
+		return "Waiting for the other device", "If it asks, compare the pictures there too.", ui.ColorFg
 	case stagePaired:
 		return p.accepted.Name + " is paired", "It can use Crude on this computer now. You can remove it in Paired devices.", ui.ColorSuccess
 	case stageEnded:
@@ -362,7 +362,7 @@ func (p *PairDevice) words(qr bool) (title, text string, role ui.SemanticColor) 
 		}
 		return "The code expired", "Get a new code to pair a device.", ui.ColorFg
 	}
-	title, text = "Scan this with your phone", "Or open the link on another computer."
+	title, text = "Scan the code with your phone", "For another computer, select Copy link. Paste it in Remote under Add a computer."
 	switch {
 	case p.loopback():
 		title, text = "Open the link to pair", "Only this computer can open this link."
@@ -390,10 +390,10 @@ func (p *PairDevice) tips() []tip {
 		return nil
 	}
 	if p.nearby() {
-		tips = append(tips, tip{ui.ActionIcon{Text: "-", Nerd: "\U000f05a9"}, "Use the same network on both"})
+		tips = append(tips, tip{ui.ActionIcon{Text: "-", Nerd: "\U000f05a9"}, "Connect both devices to the same network."})
 	}
 	if p.ownCertificate() {
-		tips = append(tips, tip{ui.ActionIcon{Text: "-", Nerd: "\uf132"}, "Warning? Choose Advanced, then go on"})
+		tips = append(tips, tip{ui.ActionIcon{Text: "-", Nerd: "\uf132"}, "Check the address before you accept a certificate warning."})
 	}
 	return tips
 }
@@ -477,7 +477,7 @@ func (p *PairDevice) rebuild() {
 		p.request = req.ID
 		buttons = append(buttons,
 			ui.ActionBarButton{ID: ui.NewID(p.actions.ID(), "accept/"+req.ID), Label: "They match", Action: ActionHostAccept + req.ID, Variant: ui.VariantPrimary, Enabled: !s.Busy && Comparable(req)},
-			ui.ActionBarButton{ID: ui.NewID(p.actions.ID(), "refuse/"+req.ID), Label: "They don't match", Action: ActionHostRefuse + req.ID, Variant: ui.VariantSecondary, Enabled: !s.Busy})
+			ui.ActionBarButton{ID: ui.NewID(p.actions.ID(), "refuse/"+req.ID), Label: "Do not pair", Action: ActionHostRefuse + req.ID, Variant: ui.VariantSecondary, Enabled: !s.Busy})
 		if len(v.Pairing.Requests) > 1 {
 			button("Next device", ActionHostNext, ui.VariantSecondary)
 		}

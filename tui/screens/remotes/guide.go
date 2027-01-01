@@ -58,7 +58,7 @@ type Guide struct {
 const (
 	GuideWidth     = 74
 	GuideScanWidth = 92
-	GuideHeight    = 25
+	GuideHeight    = 22
 	// GuideScanHeight holds the whole code with the steps above it.
 	GuideScanHeight = 29
 	// GuideAskHeight holds the question that comes before the code. The window
@@ -168,7 +168,7 @@ func (s Scene) paint(buf *surface.CellBuffer, x, y, width, frame int, tokens *ui
 		fill := ui.FilterSurface(tokens)
 		ui.PaintCard(buf, ui.Rect{X: x, Y: y, W: sceneTile, H: sceneRows}, fill, bg, tokens)
 		if glyph := icon.ForFont(tokens.NerdFont()); glyph != "" {
-			buf.WriteString(x+(sceneTile-1)/2, y+1, glyph, tokens.Color(ink), fill, 0)
+			buf.WriteString(x+(sceneTile-rendering.VisibleWidth(glyph))/2, y+1, glyph, tokens.Color(ink), fill, 0)
 		}
 		name = rendering.TruncateVisual(name, sceneTile-2, "…")
 		buf.WriteString(x+(sceneTile-rendering.VisibleWidth(name))/2, y+2, name, tokens.Color(ui.ColorFg), fill, 0)

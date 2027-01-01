@@ -139,7 +139,7 @@ it requires stable terminal/tmux identity, not PID-derived storage.
 
 A shell reaches another computer only through a paired HTTPS link; there is no
 command-line remote flag. Both computers must run the same Crude release. On
-the host, open **Remote › Use my phone**, select **Allow** if it asks to let
+the host, open **Remote › Pair a device**, select **Allow** if it asks to let
 other devices connect, and copy the pairing link. On the client, open
 **Remote › Add a computer** and paste the complete link. Pairing starts
 automatically. Compare all four pictures. If they match, select **They match**

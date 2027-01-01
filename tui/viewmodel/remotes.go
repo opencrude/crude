@@ -314,7 +314,7 @@ func (m *App) remotePage() *activitylist.Page {
 	case s.open == remotePageAdd:
 		return &activitylist.Page{Title: "Add a computer", Body: s.add}
 	case s.open == remotePagePair:
-		return &activitylist.Page{Title: "Use my phone", Body: s.host.body}
+		return &activitylist.Page{Title: "Pair a device", Body: s.host.body}
 	}
 	return nil
 }
@@ -326,7 +326,7 @@ func (m *App) remoteStarts() []activitylist.Start {
 	}
 	return []activitylist.Start{
 		{Icon: ui.AddIcon, Label: "Add a computer", Quiet: true},
-		{Icon: ui.PhoneIcon, Label: "Use my phone"},
+		{Icon: ui.PhoneIcon, Label: "Pair a device"},
 	}
 }
 
@@ -529,7 +529,7 @@ func (m *App) remoteNavigationActions() ui.ContextMenuSection {
 	unavailable := m.remotes == nil || m.remotes.manager == nil || m.remotes.stopped
 	return ui.ContextMenuSection{SectionLabel: "Remote", Items: []ui.ContextMenuItem{
 		m.withMenuIcon(ui.AddIcon, ui.ContextMenuItem{Label: "Add a computer", Disabled: unavailable, Action: func() { m.openRemotePage(remotePageAdd) }}),
-		m.withMenuIcon(ui.PhoneIcon, ui.ContextMenuItem{Label: "Use my phone", Disabled: unavailable, Action: func() { m.openRemotePage(remotePagePair) }}),
+		m.withMenuIcon(ui.PhoneIcon, ui.ContextMenuItem{Label: "Pair a device", Disabled: unavailable, Action: func() { m.openRemotePage(remotePagePair) }}),
 		m.withMenuIcon(ui.RefreshIcon, ui.ContextMenuItem{Label: "Refresh", Disabled: unavailable || m.remotes.loading, Action: m.remoteMenuAction(remoteSidebarAction{action: "refresh"})}),
 	}}
 }

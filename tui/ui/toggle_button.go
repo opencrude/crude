@@ -265,7 +265,7 @@ func (b *ToggleButton) paintTouch(buf *surface.CellBuffer, originX, originY int,
 		fill = t.Color(ColorAccent)
 		ink, attr = cell.ContrastColor(fill), cell.AttrBold
 	}
-	PaintTouchControl(buf, originX, originY, r, b.label, fill, ink, behind, attr)
+	PaintTouchControl(buf, originX, originY, r, b.label, fill, ink, behind, attr, t)
 }
 
 // checkboxMark is a check box: an empty frame, or a filled box with a check or
@@ -347,7 +347,7 @@ func (b *ToggleButton) paintCard(buf *surface.CellBuffer, originX, originY int, 
 	if fill.Equal(behind) {
 		fill = t.Color(ColorPopupSubtleBg) // a card on a sheet
 	}
-	PaintRoundedRect(buf, originX, originY, r, fill, behind)
+	PaintRoundedRect(buf, originX, originY, r, fill, behind, t)
 	lines := 1
 	if b.cardText != "" {
 		lines = 2
@@ -474,7 +474,7 @@ func (b *ToggleButton) paintTouchChip(buf *surface.CellBuffer, originX, originY 
 		fill = t.Color(ColorAccent)
 		ink, attr = cell.ContrastColor(fill), cell.AttrBold
 	}
-	PaintRoundedRect(buf, originX, originY, pill, fill, behind)
+	PaintRoundedRect(buf, originX, originY, pill, fill, behind, t)
 	buf.WriteString(originX+pill.X+1, originY+pill.Y, b.label, ink, fill, attr)
 }
 

@@ -70,7 +70,7 @@ func (t *Table) paintPhone(buf *surface.CellBuffer, originX, originY int, bg cel
 		marked := t.marks.Has(row.ID)
 		if marked && top+stride <= r.H {
 			fill = t.color(ColorSelection)
-			PaintRoundedRect(buf, x, y, Rect{X: -1, W: r.W + 2, H: stride}, fill, bg)
+			PaintRoundedRect(buf, x, y, Rect{X: -1, W: r.W + 2, H: stride}, fill, bg, t.tokens)
 		}
 		// Every row of a phone list opens, so none of them says so.
 		mark, indent := "", 0

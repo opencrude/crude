@@ -1491,6 +1491,8 @@ func (m *App) handleAppMessages(msg tea.Msg) []tea.Cmd {
 		m.applyGitPatchRead(msg)
 	case gitSimpleConflictsMsg:
 		cmds = append(cmds, m.applyGitSimpleConflicts(msg))
+	case gitSearchResult:
+		m.applyGitSearch(msg)
 	case gitRecoveryPage:
 		m.applyGitRecovery(msg)
 	case gitReadMsg:

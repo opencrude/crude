@@ -568,8 +568,8 @@ func (m *App) treeResourceMenu(node *filetree.TreeNode) *ui.ContextMenuState {
 	}
 	var selection []ui.ContextMenuItem
 	if path != "" && m.tree.screen != nil {
-		paths, commands := m.tree.screen.ActionPaths(path)
-		selection = commands
+		paths := m.tree.screen.ActionPaths(path)
+		selection = m.tree.screen.SelectionItems(path)
 		if len(paths) > 1 {
 			return m.treeGroupMenu(paths, selection, guard)
 		}

@@ -230,14 +230,14 @@ func (c *actionSpan) Paint(buf *surface.CellBuffer, ox, oy int, ctx PaintContext
 	text := c.label // the strip has already measured and fitted this exact label
 	if style.Rounded && style.Surface != 0 {
 		bg = t.Color(style.Surface)
-		PaintRoundedRect(buf, ox, oy, r, bg, t.Color(style.Behind))
+		PaintRoundedRect(buf, ox, oy, r, bg, t.Color(style.Behind), t)
 	} else if style.Pill || ctx.Focused || ctx.Hovered {
 		// Include padding in both the paint and the native bounds.
 		FillRect(buf, ox, oy, r, cell.NewCell(' ', fg, bg, attr))
 	}
-	// Without colors only the open pill has a fill, so only it has round ends.
+	// Keep the active fill in line mode, but never draw loose end caps.
 	filled := style.Pill && (t.Chips() || style.Active && t.NerdFont()) || style.Surface != 0 && !style.Rounded && t.Chips() && (ctx.Focused || ctx.Hovered)
-	round := filled && style.PadLeft > 0 && r.H == 1 && r.W > style.PadLeft+rendering.VisibleWidth(text)
+	round := t.roundDrops() && filled && style.PadLeft > 0 && r.H == 1 && r.W > style.PadLeft+rendering.VisibleWidth(text)
 	if icon := style.IconAbove; icon != "" && r.H >= 2 {
 		// The tall dock uses the top of the tap area for its selection mark.
 		if r.H >= 3 && style.Active && r.W >= 3 {
@@ -290,7 +290,7 @@ func (c *actionSpan) pillColors(tokens *TokenSet, phase bool) (fg, bg cell.Color
 	}
 	previous := cell.NoColor
 	// Round ends part two controls. Without them their fills must differ.
-	if c.previousPill != nil && !tokens.NerdFont() {
+	if c.previousPill != nil && !tokens.roundDrops() {
 		_, previous = c.previousPill.pillColors(tokens, phase)
 	}
 	c.pillPhase = phase
@@ -334,10 +334,13 @@ func (c *actionSpan) paintTab(buf *surface.CellBuffer, x, y int, r Rect, t *Toke
 		ink = t.Color(ColorWarning)
 	}
 	if large {
-		PaintLargeIcon(buf, iconX, iconY, icon, ink, fill, style.Active)
+		if style.Active && !t.ShapeCells() {
+			FillRect(buf, 0, 0, Rect{X: iconX, Y: iconY, W: iconW, H: 1}, cell.BlankCell(fill))
+		}
+		PaintLargeIcon(buf, iconX, iconY, icon, ink, fill, style.Active && t.ShapeCells())
 	} else {
 		if style.Active {
-			PaintRoundedRect(buf, 0, 0, Rect{X: iconX - 2, Y: iconY, W: iconW + 4, H: 1}, fill, bg)
+			PaintRoundedRect(buf, 0, 0, Rect{X: iconX - 2, Y: iconY, W: iconW + 4, H: 1}, fill, bg, t)
 		}
 		buf.WriteString(iconX, iconY, icon, ink, fill, 0)
 	}

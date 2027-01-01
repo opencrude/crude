@@ -195,6 +195,9 @@ func newModel(ctx context.Context, service shellport.Startup, initial coreprotoc
 	ctx, cancel := context.WithCancel(ctx)
 	th := theme.FromPreset(initial.Theme.Preset)
 	th.Tree.Config.UseNerdFont = initial.NerdFont
+	if viewer != nil && viewer.ShapeCells {
+		th.Shapes = theme.ShapeCells
+	}
 	if viewer != nil && viewer.NerdFont {
 		// The browser ships a font with Nerd Font icons.
 		nerdFont := true
@@ -295,10 +298,6 @@ func (m *Model) View() tea.View {
 	m.comp.BeginFrame()
 	m.comp.Root().AddChild(m.surf)
 	m.host.Paint(m.surf.Buffer())
-	tokens := m.root.tokens
-	for _, box := range m.host.RoundBoxes(nil) {
-		ui.PaintCornerSteps(m.surf.Buffer(), box.Rect, tokens, tokens.Color(ui.ColorBg))
-	}
 	if menu := m.menu; menu != nil {
 		menu.frame.Render(menu.surface, nil)
 		m.comp.Root().AddChild(menu.surface)

@@ -131,14 +131,14 @@ listening. Automatic uses it with no other choice.
   both directions. The live service can respond immediately. A delegation
   signals work and supplies a return address, not the person's words. Crude
   builds the request from caller transcripts, never from tool arguments.
-- **Separate services** (`relay`): Crude detects each turn of the person
+- **Listen, then reply** (`relay`): Crude detects each turn of the person
   (`internal/audio` voice activity detection), transcribes it, submits it to
   the agent with a note that it is speech (`prompt.VoiceInputNote`), and reads
   the agent's reply aloud sentence by sentence as it streams. The agent works
   exactly as with a typed prompt. When the agent's model can hear, the message
   also carries the recorded turn as an attachment (`Session.VoiceForAgent`,
   `prompt.VoiceHeardNote`), so it understands names and tone that a transcript
-  loses. **Send your voice** turns that off.
+  loses. **Include audio in chat** turns that off.
 
 Automatic uses a live speech model when an account offers one (the agent's
 account first), and otherwise relays. A relay needs an account that
@@ -248,7 +248,7 @@ an existing answer in chat. Stop closes the microphone without starting
 work. Children and services with no history channel do not have the same
 context as a connected root.
 
-**Send your voice** applies to live and relay calls. With it on, a model and
+**Include audio in chat** applies to live and relay calls. With it on, a model and
 protocol that accept WAV get a recording of the caller's speech as well. The
 recording is a session attachment, not a second transcription request. There
 is no recording for Incognito, a text-only model or when the setting is off.
@@ -312,7 +312,7 @@ project. The workspace edit path refuses `voice`, and the Voice page shows
 an empty field is Automatic and follows the connected accounts live. The page
 names the account and the model that Automatic uses.
 
-A job that is Automatic shows only its Account row. Choose an account to see the
+Live conversation, Reading aloud, and Dictation and transcription each have their own account. An automatic choice shows only its Account row. Choose an account to see the
 Model, Voice, Style and Speed rows; choose Automatic again to remove these choices.
 A job that has a saved choice without an account also shows the rows, so the person
 can find and remove it.
@@ -919,7 +919,7 @@ Auto Review reviews and YOLO runs them.
   still saved when the window closes.
 - Speech of several agents waits in order. An agent cannot take the microphone
   from the person or from another agent.
-- **Agents can** in Settings → Voice limits all of this to speech, or to nothing.
+- **Agent voice access** in Settings → Voice limits all of this to speech, or to nothing.
 
 For example, choose `relay` with `settings.set`, set
 `voice.transcription.account_id` and `voice.speech.account_id` independently, then

@@ -200,7 +200,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 // Paint draws the visible lines and the selection.
 func (s *Screen) Paint(buf *surface.CellBuffer, originX, originY int, _ ui.PaintContext) {
 	if !s.box.Empty() {
-		ui.PaintRoundedRect(buf, originX+s.Bounds().X, originY+s.Bounds().Y, s.box, ui.FilterSurface(s.tokens), s.tokens.Color(ui.ColorPopupBg))
+		ui.PaintRoundedRect(buf, originX+s.Bounds().X, originY+s.Bounds().Y, s.box, ui.FilterSurface(s.tokens), s.tokens.Color(ui.ColorPopupBg), s.tokens)
 	}
 }
 

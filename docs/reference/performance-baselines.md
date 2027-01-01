@@ -19,6 +19,28 @@ amortizes; cold/width-change workloads remain separate gates.
 
 Recorded: 2026-08-30 (previous captures: 2026-07-17, 2026-07-31)
 
+## Tree input and long-running command inventories (2027-01-01)
+
+Windows amd64, i7-9850H, `GOMAXPROCS=6`, three samples of 25 operations.
+`BenchmarkTreeInteraction` drives the mounted Files host and paints a 40×34
+viewport over 50,000 ranked paths. The menu case constructs the selection
+commands but does not open a window. `BenchmarkBackgroundCommandNotice`
+applies the same inventory of 2,000 commands, one still running, to a chat.
+
+| Local stage | Before | After | Bytes/op before → after |
+|---|---:|---:|---:|
+| Hover and paint | 3.37–3.46 ms | 69–72 µs | 6,807,939–6,807,955 → 369–379 |
+| Press, release and paint | 8.67–10.0 ms | 140–145 µs | 16,418,112–16,418,238 → 1,321–1,436 |
+| Single path and selection actions | 34–39 µs | 0.36–0.78 µs | 402,136 → 648 |
+| Command notice | 369–454 µs | 16–17 µs | 483,328 → 240 |
+
+`filetree.RowProjection` keys immutable rows by model identity and row
+revision, not length. Marks, hover and the cursor stay live. The command
+owner retains all output; the UI excludes already expired rows before
+sorting. These measurements do not establish terminal flush latency or
+explain the full duration of a sampled 327 ms click. The empty and 500-message
+resize controls did not improve (both remained below 0.23 ms per frame).
+
 ## Core memory and workspace open (2026-12-23)
 
 The core of a workspace with 24 saved worktrees held 3 GB from its first minute

@@ -64,7 +64,7 @@ microphone grants are stopped and cannot take over a newer call. Run
 
 ## Endpoint
 
-**Use my phone** in Remote or **Pair a device** in Settings turns it on: when no other device can reach this computer
+**Pair a device** in Remote or **Pair a device** in Settings turns it on: when no other device can reach this computer
 yet, it asks **Let other devices connect?** first, and **Allow** saves
 **Remote access** on and **Reachable from → Automatic** in one change.
 The same settings are in **Settings → Network → Remote access**. The listener
@@ -140,7 +140,7 @@ Set the public address to `https://example.org/crude`.
 
 Pairing takes one tap on the device and one answer on the computer.
 
-1. On the computer, open **Remote → Use my phone** (or **Settings → Network
+1. On the computer, open **Remote → Pair a device** (or **Settings → Network
    → Remote access → Pair a device**) and scan the code with the phone. **Copy
    link** copies the same address and host pin as the code
    (`<public address>/#pair=<fingerprint>`). The window stays open for five
@@ -149,7 +149,7 @@ Pairing takes one tap on the device and one answer on the computer.
    pictures and waits. The link proved the computer, so the phone asks nothing
    more.
 3. The computer asks **Pair Android Chrome?** and shows its four pictures.
-   **They match** admits the device. **They don't match** refuses it.
+   **They match** admits the device. **Do not pair** refuses it.
 4. The core saves the device and the page saves its identity. The window
    admits one device and then closes.
 

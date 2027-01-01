@@ -35,6 +35,9 @@ type Terminal struct {
 	Context context.Context
 	// NerdFont reports that the viewer draws Nerd Font icons.
 	NerdFont bool
+	// ShapeCells reports direct support for Crude's curves, pills and switches.
+	// This is independent of the icon font and terminal image protocols.
+	ShapeCells bool
 	// Keyboard, when set, asks the viewer to show or hide its on-screen
 	// keyboard in one of the termstream keyboard modes. ShowKeyboard calls
 	// it off the program's goroutine.

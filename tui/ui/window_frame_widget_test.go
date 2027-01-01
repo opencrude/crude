@@ -68,11 +68,11 @@ func TestWindowFrameWidgetPaintsOnlyUnifiedChrome(t *testing.T) {
 	framed.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
 
 	buf := surf.Buffer()
-	if got := buf.Get(0, 0).Char; got != '╭' {
-		t.Fatalf("top-left chrome=%q, want rounded WindowFrame", got)
+	if got := buf.Get(0, 0).Char; got != '┌' {
+		t.Fatalf("top-left chrome=%q, want square WindowFrame", got)
 	}
-	if got := buf.Get(19, 7).Char; got != '╯' {
-		t.Fatalf("bottom-right chrome=%q, want rounded WindowFrame", got)
+	if got := buf.Get(19, 7).Char; got != '┘' {
+		t.Fatalf("bottom-right chrome=%q, want square WindowFrame", got)
 	}
 	if got := buf.Get(17, 0).Char; got != 'x' {
 		t.Fatalf("close glyph=%q, want WindowFrame close", got)
@@ -134,9 +134,9 @@ func TestWindowFrameWidgetHoverEdgeHighlightsBorder(t *testing.T) {
 // (FloatingWindow.HitTestEdge reports Edge*Corner). The corner-hover paint
 // used to repaint the whole top/bottom row and left/right column with
 // straight ─/│ glyphs, flattening the far corners of those runs into │ or ─.
-// Corner cells must be recolored only; glyphs stay rounded, and only the
+// Corner cells must be recolored only; glyphs keep their shape, and only the
 // corners adjacent to a hovered border lift to the accent.
-func TestWindowFrameCornerHoverKeepsCurveGlyphs(t *testing.T) {
+func TestWindowFrameCornerHoverKeepsSquareGlyphs(t *testing.T) {
 	th := theme.DefaultDark()
 	th.Lines = true // the border belongs to the themes with lines
 	body := &testFrameBody{Base: NewBase("body")}
@@ -158,7 +158,7 @@ func TestWindowFrameCornerHoverKeepsCurveGlyphs(t *testing.T) {
 		x, y int
 		ch   rune
 	}
-	corners := []corner{{0, 0, '╭'}, {19, 0, '╮'}, {0, 7, '╰'}, {19, 7, '╯'}}
+	corners := []corner{{0, 0, '┌'}, {19, 0, '┐'}, {0, 7, '└'}, {19, 7, '┘'}}
 	edgeMids := []corner{{10, 0, '─'}, {19, 4, '│'}, {10, 7, '─'}, {0, 4, '│'}} // T R B L order
 
 	cases := []struct {
@@ -178,7 +178,7 @@ func TestWindowFrameCornerHoverKeepsCurveGlyphs(t *testing.T) {
 		framed.Render(surf, &wm.RenderContext{Theme: th, Focused: true})
 		buf := surf.Buffer()
 
-		// Every corner keeps its rounded glyph (never reshaped to ─ or │).
+		// Every corner keeps its join (never reshaped to ─ or │).
 		for _, c := range corners {
 			if got := buf.Get(c.x, c.y).Char; got != c.ch {
 				t.Fatalf("%v corner (%d,%d) glyph=%q, want %q", tc.edge, c.x, c.y, got, c.ch)
@@ -389,7 +389,7 @@ func TestCloseMarkKeepsTheCornerOfALine(t *testing.T) {
 	host.Resize(40, 10)
 	buf := surface.NewCellBuffer(40, 10)
 	host.Paint(buf)
-	if c := buf.Get(39, 0).Char; c != '╮' {
+	if c := buf.Get(39, 0).Char; c != '┐' {
 		t.Fatalf("the top right corner is %q", c)
 	}
 	if close := frame.CloseBounds(); close.Empty() || close.X+close.W > 39 {

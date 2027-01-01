@@ -16,6 +16,7 @@ const testWidth = 5
 func mountRail(t *testing.T, font bool, height int, agents ...Agent) (*Screen, *ui.Host) {
 	t.Helper()
 	th := theme.DefaultDark()
+	th.Shapes = theme.RasterCurves
 	th.Tree.Config.UseNerdFont, th.Tree.Config.UseCrudeFont = new(font), new(font)
 	s := New(ui.NewTokenSet(th))
 	s.SetAgents(agents)

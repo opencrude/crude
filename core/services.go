@@ -100,6 +100,8 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 		return gitShelfServiceReply(request, ws, git, canSelectGit)
 	case coreprotocol.GitApplyUndo, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate:
 		return gitRewriteServiceReply(request, ws, git, canSelectGit)
+	case coreprotocol.GitStartBisect, coreprotocol.GitReadBisect, coreprotocol.GitMarkBisect, coreprotocol.GitUndoBisect, coreprotocol.GitStopBisect, coreprotocol.GitRunBisectStep:
+		return gitservice.PrepareBisect(request, git, canSelectGit, func() bool { return ws.EffectiveAnalysisSettings().Trusted() })
 	case coreprotocol.GitApplyIgnore:
 		docs := ws.LiveDocuments
 		return gitservice.Bind(request, func(ctx context.Context, in coreprotocol.GitIgnoreRequest) (coreprotocol.Empty, error) {
@@ -323,6 +325,8 @@ func (a *actor) prepareServiceWithGitSelection(request coreprotocol.Request, roo
 func serviceMutation(method string) bool {
 	switch method {
 	case coreprotocol.GitApplySimpleConflicts, coreprotocol.GitApplyIgnore, coreprotocol.GitCreateShelf, coreprotocol.GitRestoreShelf, coreprotocol.GitRestoreSwitchChanges, coreprotocol.GitCreateRepository:
+		return true
+	case coreprotocol.GitStartBisect, coreprotocol.GitMarkBisect, coreprotocol.GitUndoBisect, coreprotocol.GitStopBisect, coreprotocol.GitRunBisectStep:
 		return true
 	case coreprotocol.GitApplyUndo, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitDeleteLocalTagReviewed, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag, coreprotocol.GitApplySigningSettings, coreprotocol.GitApplySubmoduleUpdate:
 		return true

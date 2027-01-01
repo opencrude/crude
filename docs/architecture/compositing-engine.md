@@ -939,7 +939,7 @@ func (wm *WindowManager) SetBackground(w WindowContent) { ... }
 ### 8.3 Unified Window Chrome (`tui/ui/window_frame.go`)
 
 `ui.WindowFrame` is the only visual chrome implementation. It paints semantic
-theme tokens for background, rounded border, title, focus state, and close action,
+theme tokens for background, adaptive edges, title, focus state, and close action,
 and computes the body content rectangle. `ui.WindowFrameWidget` mounts native or
 legacy bodies into FloatingWindow's full-size content surface and translates legacy
 pointer events into that content rectangle. WM retains close/title/edge hit testing,

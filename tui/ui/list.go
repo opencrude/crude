@@ -965,7 +965,7 @@ func (l *List) paintTouchLine(buf *surface.CellBuffer, x, y, w, line int, item L
 	stride := l.stride()
 	FillRect(buf, 0, 0, Rect{X: x, Y: y, W: w, H: 1}, cell.BlankCell(behind))
 	if bg != behind {
-		PaintRoundedRow(buf, x, y, w, line, stride, bg, behind)
+		PaintRoundedRow(buf, x, y, w, line, stride, bg, behind, l.tokens)
 	}
 	fg, muted := l.tokens.Color(ColorFg), l.tokens.Color(ColorMuted)
 	if st == StateDisabled {

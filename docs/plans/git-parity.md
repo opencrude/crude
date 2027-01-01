@@ -111,6 +111,8 @@ a recovery branch, undo and redo for recorded moves. It does not roll back a
 server, expired objects or arbitrary commands that did not move a ref. Lost
 commits can be saved on a new branch. A deeper object scan is explicit.
 
+**Find the first broken commit** searches in a separate locked checkout. Mark a working version in History and use a later failing commit. Review each verdict manually or approve a program for one or more tests. Resume from Repository actions. Git owns the progress and skip evidence.
+
 ## Performance evidence
 
 On Windows amd64, Intel i7-9850H, Git 2.51.2.vfs.0.1, the three matched

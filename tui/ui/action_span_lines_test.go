@@ -8,12 +8,13 @@ import (
 )
 
 // Without colors a closed footer button has no fill, so round ends would stand
-// alone as white half circles. The open one keeps them around its fill.
+// alone as white half circles. An open pill must also be square.
 func TestPillsWithoutColorsHaveNoLooseEnds(t *testing.T) {
 	th := *theme.DefaultDark()
+	th.Shapes = theme.RasterCurves
 	th.Tree.Config.ShowIcons, th.Tree.Config.UseNerdFont = true, new(true)
 	for _, test := range []struct{ lines, active, round bool }{
-		{false, false, true}, {true, false, false}, {true, true, true},
+		{false, false, true}, {true, false, false}, {true, true, false},
 	} {
 		th.Lines = test.lines
 		var spans ActionSpans

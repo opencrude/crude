@@ -51,6 +51,7 @@ func (m *App) gitCommitMenu(commit gitrepo.CommitSummary) *ui.ContextMenuState {
 		return menu
 	}
 	look = append(look,
+		ui.ContextMenuItem{Label: "Find the first broken commit…", Detail: "This commit works", Action: run(func() { m.startGitSearch(target, commit) })},
 		m.withMenuIcon(ui.FolderIcon, ui.ContextMenuItem{Label: "Browse files at this commit", Action: run(func() {
 			m.git.panel.BrowseCommit(commit)
 			m.hostFor(gitpanel.HistoryID).MarkLayout()

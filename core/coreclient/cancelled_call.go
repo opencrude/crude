@@ -35,7 +35,7 @@ func (c *Client) callCancellable(ctx context.Context, workspaceID, method string
 	switch method {
 	case coreprotocol.GitFetchRemote, coreprotocol.GitPullRemote, coreprotocol.GitPushReviewed, coreprotocol.GitPushTagReviewed, coreprotocol.GitDeleteRemoteTag,
 		coreprotocol.GitApplyCommitAction, coreprotocol.GitCommitReviewed, coreprotocol.GitApplyRebasePlan,
-		coreprotocol.GitApplyUndo, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag:
+		coreprotocol.GitStartBisect, coreprotocol.GitMarkBisect, coreprotocol.GitUndoBisect, coreprotocol.GitStopBisect, coreprotocol.GitRunBisectStep, coreprotocol.GitApplyUndo, coreprotocol.GitApplyBranchRebase, coreprotocol.GitApplyCommitExtract, coreprotocol.GitApplySubmoduleUpdate, coreprotocol.GitDeleteRemoteTagRecoverable, coreprotocol.GitRestoreDeletedTag:
 		return err
 	}
 	// A cancelled read no longer needs its result. Never hide an uncertain

@@ -76,6 +76,7 @@ func TestTableIconKeepsTextInOneColumn(t *testing.T) {
 func TestTableFillUsesOnlyItsSideMargins(t *testing.T) {
 	for _, nerd := range []bool{true, false} {
 		th := theme.DefaultDark()
+		th.Shapes = theme.RasterCurves
 		th.Tree.Config.UseNerdFont = &nerd
 		th.Tree.Config.UseCrudeFont = &nerd
 		table := NewTable("rows", NewTokenSet(th))

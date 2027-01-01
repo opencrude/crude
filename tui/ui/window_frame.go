@@ -652,10 +652,10 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 	if r.W >= 2 && r.H >= 2 {
 		hBorder := FirstRune(g.BorderH, '─')
 		vBorder := FirstRune(g.BorderV, '│')
-		setRune(0, 0, FirstRune(g.CornerTL, '╭'))
-		setRune(r.W-1, 0, FirstRune(g.CornerTR, '╮'))
-		setRune(0, r.H-1, FirstRune(g.CornerBL, '╰'))
-		setRune(r.W-1, r.H-1, FirstRune(g.CornerBR, '╯'))
+		setRune(0, 0, FirstRune(g.CornerTL, '┌'))
+		setRune(r.W-1, 0, FirstRune(g.CornerTR, '┐'))
+		setRune(0, r.H-1, FirstRune(g.CornerBL, '└'))
+		setRune(r.W-1, r.H-1, FirstRune(g.CornerBR, '┘'))
 		for x := 1; x < r.W-1; x++ {
 			setRune(x, 0, hBorder)
 			setRune(x, r.H-1, hBorder)
@@ -669,7 +669,7 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 		// matching split-divider hover. Painted after the base borders so the
 		// highlight wins. A corner cell joins a horizontal and a vertical run,
 		// so its glyph is resolved from BOTH adjacent borders and always stays
-		// a rounded-corner char: hovering a corner focuses two borders at once,
+		// a corner glyph: hovering a corner focuses two borders at once,
 		// and painting either run straight across/down the corner used to
 		// flatten the far corners of those runs to ─ or │. The title row still
 		// paints the title/close chrome over the top edge afterwards.
@@ -719,10 +719,10 @@ func (f *WindowFrame) Paint(buf *surface.CellBuffer, originX, originY int, ctx P
 				setHover(x, y, base)
 			}
 		}
-		setCornerHover(0, 0, FirstRune(g.CornerTL, '╭'), hoverTop, hoverLeft)
-		setCornerHover(r.W-1, 0, FirstRune(g.CornerTR, '╮'), hoverTop, hoverRight)
-		setCornerHover(0, r.H-1, FirstRune(g.CornerBL, '╰'), hoverBottom, hoverLeft)
-		setCornerHover(r.W-1, r.H-1, FirstRune(g.CornerBR, '╯'), hoverBottom, hoverRight)
+		setCornerHover(0, 0, FirstRune(g.CornerTL, '┌'), hoverTop, hoverLeft)
+		setCornerHover(r.W-1, 0, FirstRune(g.CornerTR, '┐'), hoverTop, hoverRight)
+		setCornerHover(0, r.H-1, FirstRune(g.CornerBL, '└'), hoverBottom, hoverLeft)
+		setCornerHover(r.W-1, r.H-1, FirstRune(g.CornerBR, '┘'), hoverBottom, hoverRight)
 	}
 	f.paintJoints(buf, ox, oy, borderFG, bg, lines)
 	// Title in top border
@@ -792,7 +792,7 @@ func (f *WindowFrame) paintSheet(buf *surface.CellBuffer, ox, oy int, r Rect, bg
 	if f.tokens == nil {
 		return
 	}
-	PaintTopRounded(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: r.H}, bg, f.tokens.Color(ColorBg))
+	PaintTopRounded(buf, 0, 0, Rect{X: ox, Y: oy, W: r.W, H: r.H}, bg, f.tokens.Color(ColorBg), f.tokens)
 	handleW := min(6, max(0, r.W-4))
 	buf.WriteString(ox+(r.W-handleW)/2, oy+sheetHandleRow, strings.Repeat("━", handleW), f.tokens.Color(ColorPopupBorder), bg, 0)
 	x := ox + PhoneMargin

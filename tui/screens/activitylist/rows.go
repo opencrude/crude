@@ -343,7 +343,7 @@ func (l *sidebarList) phoneLine(buf *surface.CellBuffer, x, y, w int, row ui.Vir
 		return 0, false
 	}
 	if fill := l.phoneFill(item, row, cursor, tokens); !fill.Equal(tokens.Color(ui.ColorBg)) {
-		ui.PaintRoundedRow(buf, x+l.inset, y, w-2*l.inset, localRow, height, fill, tokens.Color(ui.ColorBg))
+		ui.PaintRoundedRow(buf, x+l.inset, y, w-2*l.inset, localRow, height, fill, tokens.Color(ui.ColorBg), tokens)
 	}
 	lines := 1
 	if item.Subtitle != "" {

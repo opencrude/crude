@@ -228,19 +228,27 @@ func cloneBoolPtr(src *bool) *bool {
 // every account/model change, including live inheritance changes.
 func (c *Config) rootInferenceCategory() CategoryConfig {
 	cat := c.ActiveDefaultCategory()
-	key := c.persistentFor
-	if c.SelectedAgent != "" {
-		key = ""
-		if c.selectedMainOverride != nil {
-			key = c.selectedMainOverride.PersistentFor
-		}
-	}
-	if key != "" && key == provider.PersistentRoute(cat.AccountID, cat.Model) {
-		if account, err := c.resolveAccount(cat.AccountID); err == nil && provider.IsCodexAccount(account) {
+	if c.rootPersistent(cat) {
+		// Only ChatGPT has a separate wire effort. Other model APIs keep the
+		// ordinary effort and receive Crude's continuation guidance alone.
+		if account, ok := c.account(cat.AccountID); ok && provider.IsCodexAccount(account) {
 			cat.ThinkingEffort = provider.PersistentEffort
 		}
 	}
 	return cat
+}
+
+// rootPersistent checks the saved choice against the resolved request route.
+// A different role, account or model must never inherit this instruction.
+func (c *Config) rootPersistent(cat CategoryConfig) bool {
+	key := c.persistentFor
+	if c.SelectedAgent != "" {
+		if c.selectedMainOverride == nil {
+			return false
+		}
+		key = c.selectedMainOverride.PersistentFor
+	}
+	return key != "" && key == provider.PersistentRoute(cat.AccountID, cat.Model)
 }
 
 // ActiveDefaultCategory resolves the main agent ("default") category.

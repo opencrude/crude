@@ -92,7 +92,7 @@ func (m Model) paintPills(buf *surface.CellBuffer, ox, oy, width int) {
 			pill.W += chip.Remove.W
 		}
 		if m.phone {
-			ui.PaintRoundedRect(buf, 0, 0, pill, fill, behind)
+			ui.PaintRoundedRect(buf, 0, 0, pill, fill, behind, m.tokens)
 		} else {
 			ui.PaintDrop(buf, pill, fill, behind, m.tokens)
 		}

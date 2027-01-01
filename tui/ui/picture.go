@@ -66,6 +66,16 @@ type ImageGraphics struct {
 	CellWidth, CellHeight int
 }
 
+// CurveCellSize bounds the raster used for a single antialiased edge.
+func (g ImageGraphics) CurveCellSize() bool {
+	return g.CellWidth > 0 && g.CellHeight >= 2 && g.CellWidth <= 128 && g.CellHeight <= 256
+}
+
+// CanDrawCurves reports whether this output can place a one-cell curve.
+func (g ImageGraphics) CanDrawCurves() bool {
+	return g.CurveCellSize() && (g.Protocol == tea.ImageKitty || g.Protocol == tea.ImageSixel && tea.SixelSizeSupported(1, 1, g.CellWidth, g.CellHeight))
+}
+
 // Native reports whether the terminal draws p itself. Paint visible cells
 // with their original coordinates; the writer clips the full placement.
 func (g ImageGraphics) Native(p *Picture) bool {

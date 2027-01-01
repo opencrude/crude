@@ -48,7 +48,7 @@ func (r GraphRow) branchInk(i int) cell.Color {
 
 // A bit for each port: up, down, left, right. Both renderers use these
 // exact edges, including through-lanes and octopus merges.
-var graphGlyphs = [16]string{" ", "╵", "╷", "│", "╴", "╯", "╮", "┤", "╶", "╰", "╭", "├", "─", "┴", "┬", "┼"}
+var graphGlyphs = [16]string{" ", "╵", "╷", "│", "╴", "┘", "┐", "┤", "╶", "└", "┌", "├", "─", "┴", "┬", "┼"}
 
 func (r GraphRow) paintText(buf *surface.CellBuffer, x, y int, bg cell.Color) {
 	put := func(x int, s, plain string, ink cell.Color) {

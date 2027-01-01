@@ -410,7 +410,7 @@ func TestPickerSearchKeepsRankedBranchesAndKeyboardFocus(t *testing.T) {
 		}
 		buf := surface.NewCellBuffer(80, 24)
 		h.Paint(buf)
-		if text := pickerBufferText(buf); !strings.Contains(text, "╰╴") || strings.Contains(text, "Documents/Obsidian Vault") {
+		if text := pickerBufferText(buf); !strings.Contains(text, "└╴") || strings.Contains(text, "Documents/Obsidian Vault") {
 			t.Errorf("mode %v: missing tree guides or flat suffix:\n%s", mode, text)
 		}
 		r, _ := h.ScreenRect(ListID)

@@ -47,7 +47,7 @@ func TestNarrowTreeKeepsItsHierarchy(t *testing.T) {
 		for y := range 14 {
 			if before, _, found := strings.Cut(shelltree.PlainRow(buf, y, 20), folder); found {
 				// A file has no arrow in plain mode, so the lines tell the level.
-				at = strings.IndexAny(before, "├╰")
+				at = strings.IndexAny(before, "├└")
 				at = len([]rune(before[:max(0, at)]))
 				break
 			}

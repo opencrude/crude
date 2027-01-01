@@ -121,7 +121,7 @@ func PaintMeter(buf *surface.CellBuffer, x, y, width, percent int, ink, track, b
 		part, line := min(1, max(0, float32(percent*width-i*100)/100)), t.Glyphs().ProgressBar
 		switch {
 		case width != meterColumns:
-		case t.CrudeFont():
+		case t.Curves() && t.CrudeFont():
 			line = string(fileicons.MeterCell(i))
 		default:
 			line = "▔"

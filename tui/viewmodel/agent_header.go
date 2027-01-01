@@ -415,7 +415,7 @@ func (c *agentHeaderMenu) efforts(m *App) *ui.ContextMenuState {
 	enabled := c.node.Parent == nil && persistentSelected(c.owner, c.identity)
 	items := make([]ui.ContextMenuItem, 0, len(conversation.ThinkingLevels)+2)
 	if c.node.Parent == nil {
-		items = append(items, ui.ContextMenuItem{Label: "Persistent", Mark: "∞", Checked: enabled, Action: c.follow(m, persistentAction, c.identity.AccountID)})
+		items = append(items, ui.ContextMenuItem{Label: "Persistent", Mark: "∞", Detail: "May use more tokens", Checked: enabled, Action: c.follow(m, persistentAction, c.identity.AccountID)})
 	}
 	for _, level := range append([]string{""}, conversation.ThinkingLevels...) {
 		label, detail := ui.EffortLabel(level), ""
