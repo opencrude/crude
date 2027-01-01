@@ -158,7 +158,7 @@ func (m *App) applyGitRemoteResult(msg sourceControlResultMsg) tea.Cmd {
 		}
 		summary, detail := gitRemoteFailureText(msg.remoteLabel, msg.err)
 		if problem, ok := errors.AsType[*worktreeSetupError](msg.err); ok {
-			summary = problem.Error()
+			summary = gitReason(problem.error)
 		}
 		m.finishGitOperation(msg.gen, statuscenter.OperationFailed, detail)
 		m.ws.Status().SetIssue(statuscenter.IssueSnapshot{ID: "git", Owner: statuscenter.ResourceRef{Kind: statuscenter.ResourceGit, ID: m.ws.RootPath()}, Severity: statuscenter.SeverityError, Summary: summary, Detail: detail})

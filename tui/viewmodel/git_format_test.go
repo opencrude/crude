@@ -87,6 +87,12 @@ func TestConnectedWorktreeSetupFailureKeepsCheckout(t *testing.T) {
 	j.until("setup failure", func() bool {
 		for _, n := range j.app.ws.Status().Notifications(true) {
 			if strings.Contains(n.Summary, "worktree was created, but setup failed") {
+				if n.Summary != "The worktree was created, but setup failed. Open its terminal to check it." {
+					t.Fatalf("diagnostic leaked into notification: %q", n.Summary)
+				}
+				if !strings.Contains(n.Detail, "exit status") {
+					t.Fatalf("missing setup diagnostic: %q", n.Detail)
+				}
 				return true
 			}
 		}

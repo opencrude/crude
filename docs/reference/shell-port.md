@@ -553,7 +553,12 @@ Branch rebase, commit extraction, worktree creation, submodule updates,
 signing changes and tag recovery use the exact worktree service for both
 review and mutation. A review from the default service cannot authorize an
 operation on another service. Worktree includes bind destination, ignore
-patterns and file bytes. Extraction of a change uses source coordinates;
+patterns, file bytes and the exact setup arguments. A created worktree stays
+in the result if setup fails. Its `SetupProblem` fault carries the user-facing
+reason separately from command diagnostics. Do not retry creation on a setup
+failure or when the outcome is unknown.
+
+Extraction of a change uses source coordinates;
 its checkout review must still match after the user chooses the destination.
 The project browser requests immutable tree pages of at most 512 entries.
 

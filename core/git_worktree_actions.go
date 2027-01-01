@@ -99,10 +99,10 @@ func gitWorktreeActionsServiceReply(request coreprotocol.Request, ws *workspace.
 				worktree, err := service.CreateWorktreeWithIncludes(ctx, preview)
 				if err == nil && len(in.Setup) > 0 {
 					if !ws.EffectiveAnalysisSettings().Trusted() {
-						return coreprotocol.GitCreateWorktreeResult{Worktree: worktree, SetupProblem: "The worktree was created. Setup did not run because workspace trust changed."}, nil
+						return coreprotocol.GitCreateWorktreeResult{Worktree: worktree, SetupProblem: coreprotocol.NewFault("", usertext.InputError("The worktree was created. Setup did not run because workspace trust changed."))}, nil
 					}
 					if err = runWorktreeSetup(ctx, worktree.Path, preview.Setup); err != nil {
-						return coreprotocol.GitCreateWorktreeResult{Worktree: worktree, SetupProblem: fmt.Sprintf("The worktree was created, but setup failed. Open its terminal to check it: %v", err)}, nil
+						return coreprotocol.GitCreateWorktreeResult{Worktree: worktree, SetupProblem: coreprotocol.NewFault("", usertext.Explain("The worktree was created, but setup failed. Open its terminal to check it.", err))}, nil
 					}
 				}
 				return coreprotocol.GitCreateWorktreeResult{Worktree: worktree}, err

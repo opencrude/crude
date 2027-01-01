@@ -54,7 +54,7 @@ type GitCreateWorktreeRequest struct {
 
 // GitCreateWorktreeResult identifies the created worktree.
 type GitCreateWorktreeResult struct {
-	SetupProblem string           `json:"setup_problem,omitempty"`
+	SetupProblem *Fault           `json:"setup_problem,omitempty"`
 	Worktree     gitrepo.Worktree `json:"worktree"`
 }
 

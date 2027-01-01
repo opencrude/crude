@@ -16,6 +16,8 @@ import (
 
 type worktreeSetupError struct{ error }
 
+func (e *worktreeSetupError) Unwrap() error { return e.error }
+
 const gitPatchConfirmOverlay ui.OverlayID = "git-apply-patch"
 
 type gitWorktreeActionKind uint8

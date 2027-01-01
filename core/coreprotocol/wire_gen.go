@@ -13792,7 +13792,15 @@ func (z *GitCreateWorktreeResult) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
 	// array header, size 2
 	o = append(o, 0x92)
-	o = msgp.AppendString(o, z.SetupProblem)
+	if z.SetupProblem == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		// array header, size 3
+		o = append(o, 0x93)
+		o = msgp.AppendString(o, z.SetupProblem.Code)
+		o = msgp.AppendString(o, z.SetupProblem.Message)
+		o = msgp.AppendString(o, z.SetupProblem.Reason)
+	}
 	o, err = z.Worktree.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Worktree")
@@ -13817,10 +13825,45 @@ func (z *GitCreateWorktreeResult) UnmarshalMsg(bts []byte) (o []byte, err error)
 		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
 		return
 	}
-	z.SetupProblem, bts, err = msgp.ReadStringBytes(bts)
-	if err != nil {
-		err = msgp.WrapError(err, "SetupProblem")
-		return
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.SetupProblem = nil
+	} else {
+		if z.SetupProblem == nil {
+			z.SetupProblem = new(Fault)
+		}
+		var zb0002 uint32
+		zb0002, bts, err = msgp.ReadArrayHeaderBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "SetupProblem")
+			return
+		}
+		if uint64(zb0002)*1 > uint64(len(bts)) {
+			err = msgp.ErrShortBytes
+			return
+		}
+		if zb0002 != 3 {
+			err = msgp.ArrayError{Wanted: 3, Got: zb0002}
+			return
+		}
+		z.SetupProblem.Code, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "SetupProblem", "Code")
+			return
+		}
+		z.SetupProblem.Message, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "SetupProblem", "Message")
+			return
+		}
+		z.SetupProblem.Reason, bts, err = msgp.ReadStringBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "SetupProblem", "Reason")
+			return
+		}
 	}
 	bts, err = z.Worktree.UnmarshalMsg(bts)
 	if err != nil {
@@ -13833,7 +13876,13 @@ func (z *GitCreateWorktreeResult) UnmarshalMsg(bts []byte) (o []byte, err error)
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *GitCreateWorktreeResult) Msgsize() (s int) {
-	s = 1 + msgp.StringPrefixSize + len(z.SetupProblem) + z.Worktree.Msgsize()
+	s = 1
+	if z.SetupProblem == nil {
+		s += msgp.NilSize
+	} else {
+		s += 1 + msgp.StringPrefixSize + len(z.SetupProblem.Code) + msgp.StringPrefixSize + len(z.SetupProblem.Message) + msgp.StringPrefixSize + len(z.SetupProblem.Reason)
+	}
+	s += z.Worktree.Msgsize()
 	return
 }
 

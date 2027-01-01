@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"crude/core/coreclient"
 	"crude/core/coreprotocol"
 	"crude/core/shellport"
 	"crude/workspace/gitrepo"
@@ -33,8 +34,13 @@ func (g gitService) PreviewWorktree(ctx context.Context, branch, path string, se
 func (g gitService) CreateWorktreeReviewed(ctx context.Context, branch, path, token string, setup []string) (gitrepo.Worktree, error) {
 	var out coreprotocol.GitCreateWorktreeResult
 	err := g.callRemoteTransfer(ctx, coreprotocol.GitCreateWorktree, &coreprotocol.GitCreateWorktreeRequest{RepositoryRoot: g.root, Path: path, Branch: branch, Token: token, Setup: setup}, &out)
-	if err == nil && out.SetupProblem != "" {
-		return out.Worktree, errors.New(out.SetupProblem)
+	// A failed receipt cleanup cannot change a known setup failure into
+	// success. Never infer a partial result after a lost response.
+	if out.SetupProblem != nil {
+		uncertain, ok := errors.AsType[*coreclient.UncertainError](err)
+		if err == nil || ok && uncertain.ResultKnown && uncertain.ResultFault == nil {
+			return out.Worktree, out.SetupProblem
+		}
 	}
 	return out.Worktree, err
 }
