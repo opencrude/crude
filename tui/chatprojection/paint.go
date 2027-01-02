@@ -123,7 +123,7 @@ func PaintLineControls(buf *surface.CellBuffer, x, y, maxW int, pl PaintLine, to
 func (a ActivityLine) Paint(buf *surface.CellBuffer, x, y, width int, tokens *ui.TokenSet, selection []bidi.ColumnRange, bg cell.Color) {
 	tide := 0
 	if a.TextTide {
-		tide = a.Columns()
+		tide = a.VisibleWidth()
 	}
 	paintLineControls(buf, x, y, width, a.PaintLine, tokens, selection, bg, nil, tide, a.TideCenter)
 	if buf != nil {

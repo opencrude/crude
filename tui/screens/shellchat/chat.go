@@ -189,11 +189,8 @@ func (s *Screen) SetActivity(activity statuscenter.AgentActivityView, frame int)
 	s.activityFrame = frame
 }
 
-// SetLiveStep stores the call in progress for the activity strip. brief says
-// that the chat shows the compact view.
-func (s *Screen) SetLiveStep(step chatprojection.LiveStep, brief bool) {
-	s.activityStrip.SetStep(step, brief)
-}
+// SetBrief tells the activity strip that the chat shows the compact view.
+func (s *Screen) SetBrief(brief bool) { s.activityStrip.SetBrief(brief) }
 
 // ActivityPlan returns the retained immutable plan without storage access.
 func (s *Screen) ActivityPlan() *activity.Plan { return s.activity.Plan }
@@ -533,7 +530,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 		s.activityLine = line
 		if interactive {
 			s.reasoning.update(line, chatprojection.ChatTogglePayload{AgentID: s.agentID, MessageID: s.activity.ThinkingID})
-			s.reasoning.Layout(ctx, ui.Rect{X: s.layout.padLR, Y: r.H - 1, W: min(width, line.Columns()), H: 1})
+			s.reasoning.Layout(ctx, ui.Rect{X: s.layout.padLR, Y: r.H - 1, W: min(width, line.VisibleWidth()), H: 1})
 		}
 	}
 }

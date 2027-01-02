@@ -10,6 +10,7 @@ import (
 	"crude/tui/tools"
 	"crude/tui/ui"
 	"crude/types/conversation"
+	"crude/types/toolresult"
 )
 
 // workKind is what a call does for the person. The order is its place in a
@@ -51,8 +52,17 @@ var workIcons = [workKinds]ui.ActionIcon{
 	workThought: {Text: "●", Nerd: ui.ReasoningIcon.Nerd},
 }
 
-// finishedIcon marks the line of a finished turn.
-var finishedIcon = ui.ActionIcon{Text: "●", Nerd: "\uf00c"}
+// Every line of work starts with the same quiet dot, so the texts of the agent
+// stand out. Only the calls in an opened line have the icon of their kind.
+const (
+	workDot       = "● "
+	workDotWidth  = 2
+	workIndent    = "  "
+	workNowBranch = workIndent + "└ "
+)
+
+// longStepSeconds is when a running call says how long it takes.
+const longStepSeconds = 3
 
 func workKindOf(msg *conversation.ChatMessage) workKind {
 	switch {
@@ -95,21 +105,23 @@ func workKindOf(msg *conversation.ChatMessage) workKind {
 
 // workSummary says what a run of work did, from the facts of its calls.
 type workSummary struct {
-	parts           []workPart
-	failed, stopped int
-	worked          time.Duration // of a finished turn; 0 for other work
+	parts                   []workPart
+	failed, stopped, denied int
+	worked                  time.Duration // of a finished turn; 0 for other work
 }
 
-// workPart is one kind of work: full is its phrase and short its count, for a
-// narrow row.
+// workPart is one kind of work: full is its phrase, with the name of the only
+// file or command, and short the phrase with a count, for a narrow row or a
+// sentence with more in it.
 type workPart struct {
 	kind           workKind
+	tried          bool // no call of this kind had an effect
 	full, short    string
 	added, removed int
 }
 
 func (s workSummary) equal(other workSummary) bool {
-	return s.failed == other.failed && s.stopped == other.stopped && s.worked == other.worked && slices.Equal(s.parts, other.parts)
+	return s.failed == other.failed && s.stopped == other.stopped && s.denied == other.denied && s.worked == other.worked && slices.Equal(s.parts, other.parts)
 }
 
 // workCount collects the calls of one kind.
@@ -149,25 +161,55 @@ func (c *workCount) distinct() int {
 	return c.calls
 }
 
-// workSummary counts settled work by kind.
+// withoutEffect reports a call that changed and ran nothing: the person or a
+// rule refused it, it never started, or its edit failed.
+func withoutEffect(msg *conversation.ChatMessage, outcome workOutcome) bool {
+	switch msg.ToolOutcome.State {
+	case toolresult.Denied, toolresult.NotRun:
+		return true
+	}
+	return outcome != workDone && failedWithoutEffect(msg)
+}
+
+// workSummary counts settled work by kind. It never says that a call did
+// something when the call had no effect.
 func (r *Renderer) workSummary(messages []*conversation.ChatMessage) workSummary {
 	var counts [workKinds]workCount
+	var tried [workKinds]int
 	var out workSummary
 	for _, msg := range messages {
 		if !r.activityEligibleCached(msg) || activityRunning(msg) {
 			continue
 		}
-		switch r.eligibility[msg].outcome {
-		case workFailed:
+		outcome := r.eligibility[msg].outcome
+		switch {
+		case msg.ToolOutcome.State == toolresult.Denied:
+			out.denied++
+		case outcome == workFailed:
 			out.failed++
-		case workStopped:
+		case outcome == workStopped:
 			out.stopped++
 		}
 		kind := workKindOf(msg)
+		if withoutEffect(msg, outcome) {
+			tried[kind]++
+			continue
+		}
 		counts[kind].add(msg, workName(kind, msg))
 	}
 	for kind := range workKinds {
 		count := &counts[kind]
+		if n := tried[kind]; count.calls == 0 && n > 0 {
+			text := "Tried " + countOf(n, "call", "calls")
+			switch kind {
+			case workEdit:
+				text = "Tried " + countOf(n, "edit", "edits")
+			case workRun:
+				text = "Tried " + countOf(n, "command", "commands")
+			}
+			out.parts = append(out.parts, workPart{kind: kind, tried: true, full: text, short: text})
+			continue
+		}
 		if count.calls == 0 || kind >= workPlan && len(out.parts) > 0 {
 			continue // the agent's own bookkeeping
 		}
@@ -218,58 +260,57 @@ func times(n int) string {
 // workPhrase is the full and the short text of one kind of work.
 func (r *Renderer) workPhrase(kind workKind, c *workCount) (full, short string) {
 	n := c.calls
+	same := func(text string) (string, string) { return text, text }
 	switch kind {
 	case workEdit:
 		files := c.distinct()
-		short = fmt.Sprintf("%d edited", files)
+		short = "Edited " + countOf(files, "file", "files")
 		if files == 1 && c.name != "" {
 			return editVerb(c) + " " + r.fileLabels().File(c.name), short
 		}
-		return "Edited " + countOf(files, "file", "files"), short
+		return short, short
 	case workRun:
-		short = countOf(n, "command", "commands")
+		short = "Ran " + countOf(n, "command", "commands")
 		if n == 1 && c.name != "" {
 			return "Ran " + c.name, short
 		}
-		return "Ran " + short, short
+		return short, short
 	case workRead:
 		files := c.distinct()
-		short = fmt.Sprintf("%d read", files)
+		short = "Read " + countOf(files, "file", "files")
 		if files == 1 && c.name != "" && c.last.ToolName == "read_file" {
 			return "Read " + r.fileLabels().File(c.name), short
 		}
-		return "Read " + countOf(files, "file", "files"), short
+		return short, short
 	case workSearch:
-		return "Searched" + times(n), countOf(n, "search", "searches")
+		return same("Searched" + times(n))
 	case workWeb:
-		return "Searched the web" + times(n), countOf(n, "web search", "web searches")
+		return same("Searched the web" + times(n))
 	case workSpeech:
-		short = countOf(n, "voice clip", "voice clips")
-		return "Made " + short, short
+		return same("Made " + countOf(n, "voice clip", "voice clips"))
 	case workMCP:
-		short = countOf(n, "MCP call", "MCP calls")
+		short = "Made " + countOf(n, "MCP call", "MCP calls")
 		if n == 1 {
 			return "Used " + c.name, short
 		}
-		return "Made " + short, short
+		return short, short
 	case workAgent:
-		return "Directed agents" + times(n), countOf(n, "agent step", "agent steps")
+		return same("Directed agents" + times(n))
 	case workMessage:
-		short = countOf(n, "message", "messages")
-		return countOf(n, "agent message", "agent messages"), short
+		return same("Exchanged " + countOf(n, "agent message", "agent messages"))
 	case workPlan:
-		return "Updated the plan", "plan"
+		return same("Updated the plan")
 	case workMemory:
-		return "Used memory", "memory"
+		return same("Used memory")
 	case workCheck:
-		return "Checked progress" + times(n), countOf(n, "check", "checks")
+		return same("Checked progress" + times(n))
 	case workThought:
 		if d := rendering.FormatThinkingDuration(c.thought); d != "" {
 			return "Thought for " + d, "Thought"
 		}
-		return "Thought", "Thought"
+		return same("Thought")
 	}
-	return "Used " + countOf(n, "tool", "tools"), countOf(n, "tool", "tools")
+	return same("Used " + countOf(n, "tool", "tools"))
 }
 
 func editVerb(c *workCount) string {
@@ -290,67 +331,68 @@ func (r *Renderer) fileLabels() ui.FileLabels {
 	return ui.FileLabels{Paths: r.projectPaths, Tokens: r.Tokens()}
 }
 
-// spans is the summary on one row of at most width cells. A narrow row uses
-// counts, then drops the least important kinds. The failures always stay.
+// spans is the summary as one sentence of at most width cells: "Edited server.go
+// +16 -4, ran 2 commands, read 2 files". A narrow row drops the name of the file,
+// then the least important kinds. A finished turn says how long it took and what
+// it changed; the rest is in the line that opens.
 func (s workSummary) spans(width int) []RowSpan {
-	type piece struct {
-		text           string
-		added, removed int
-	}
+	parts, lead := s.parts, ""
 	var end []RowSpan
-	if s.failed > 0 {
-		// The turn went on after it. Only the call itself is red.
-		end = append(end, RowSpan{Text: fmt.Sprintf(" · %d failed", s.failed), Role: ui.ColorMuted})
+	if s.worked > 0 {
+		lead = "Worked for " + rendering.FormatThinkingDuration(s.worked)
+		parts = parts[:0:0]
+		if len(s.parts) > 0 && s.parts[0].kind == workEdit && !s.parts[0].tried {
+			parts = s.parts[:1]
+		}
+	} else {
+		// The agent went on after it. Only the call itself is red.
+		if s.failed > 0 {
+			end = append(end, RowSpan{Text: fmt.Sprintf(" · %d failed", s.failed), Role: ui.ColorMuted})
+		}
+		if s.denied > 0 {
+			end = append(end, RowSpan{Text: fmt.Sprintf(" · %d denied", s.denied), Role: ui.ColorMuted})
+		}
+		if s.stopped > 0 {
+			end = append(end, RowSpan{Text: fmt.Sprintf(" · %d stopped", s.stopped), Role: ui.ColorMuted})
+		}
 	}
-	if s.stopped > 0 {
-		end = append(end, RowSpan{Text: fmt.Sprintf(" · %d stopped", s.stopped), Role: ui.ColorMuted})
-	}
-	worked := s.worked
-	build := func(full, kinds int) []RowSpan {
-		var spans []RowSpan
-		say := func(p piece) {
+	build := func(named bool, kinds int) []RowSpan {
+		spans := make([]RowSpan, 0, 2*kinds+len(end)+4)
+		say := func(text string) {
 			if len(spans) > 0 {
-				spans = append(spans, RowSpan{Text: " · ", Role: ui.ColorMuted})
+				spans = append(spans, RowSpan{Text: ", ", Role: ui.ColorMuted})
+				text = strings.ToLower(text[:1]) + text[1:] // the phrases of workPhrase start with an English word
 			}
-			spans = append(spans, RowSpan{Text: p.text, Role: ui.ColorActivityText})
-			spans = append(spans, changeCounts(p.added, p.removed)...)
+			spans = append(spans, RowSpan{Text: text, Role: ui.ColorActivityText})
 		}
-		if worked > 0 {
-			text := rendering.FormatThinkingDuration(worked)
-			if full >= 0 {
-				text = "Worked for " + text
-			}
-			say(piece{text: text})
+		if lead != "" {
+			say(lead)
 		}
-		for i, part := range s.parts[:kinds] {
+		for _, part := range parts[:kinds] {
 			text := part.short
-			if i < full {
+			// A command is as long as it likes: it has its name only alone.
+			if named && (part.kind == workEdit || len(parts) == 1) {
 				text = part.full
 			}
-			say(piece{text: text, added: part.added, removed: part.removed})
+			say(text)
+			spans = append(spans, changeCounts(part.added, part.removed)...)
 		}
 		if len(spans) == 0 {
-			spans = append(spans, RowSpan{Text: "Work", Role: ui.ColorActivityText})
+			say("Work")
 		}
 		return append(spans, end...)
 	}
-	n := len(s.parts)
-	// The full phrases, then the first in full, then counts, then fewer kinds.
-	for _, choice := range [][2]int{{n, n}, {min(1, n), n}, {0, n}, {-1, n}} {
-		if spans := build(choice[0], choice[1]); spansWidth(spans) <= width {
+	for _, named := range []bool{true, false} {
+		if spans := build(named, len(parts)); spansWidth(spans) <= width || len(parts) == 1 && named && lead == "" {
+			return spans // the row ends a single long name with an ellipsis
+		}
+	}
+	for kinds := len(parts) - 1; kinds > 0; kinds-- {
+		if spans := build(false, kinds); spansWidth(spans) <= width {
 			return spans
 		}
 	}
-	for kinds := n - 1; kinds > 0; kinds-- {
-		if spans := build(-1, kinds); spansWidth(spans) <= width {
-			return spans
-		}
-	}
-	worked = 0 // what was done says more than how long it took
-	if spans := build(-1, min(1, n)); spansWidth(spans) <= width {
-		return spans
-	}
-	return build(-1, 0)
+	return build(false, 0)
 }
 
 // changeCounts are the lines a change added and removed, in the colors of a
@@ -399,20 +441,69 @@ func briefLine(icon RowSpan, spans []RowSpan, chevron string, width int) PaintLi
 	return line
 }
 
-func (r *Renderer) summaryLine(s workSummary, open bool) PaintLine {
+// summaryLine is the line of a run of work or of a finished turn.
+func (r *Renderer) summaryLine(s workSummary, open, active bool) PaintLine {
 	_, innerW := r.availableMessageWidths()
-	icon := finishedIcon
-	if s.worked == 0 && len(s.parts) > 0 {
-		icon = workIcons[s.parts[0].kind]
-	}
-	nerd := r.Tokens().NerdFont()
 	chevron := disclosureSuffix(r.Tokens(), open)
-	room := innerW - iconColumn(nerd) - rendering.VisibleWidth(chevron)
-	return briefLine(iconSpan(icon, nerd, ui.ColorMuted), s.spans(room), chevron, innerW)
+	room := innerW - workDotWidth - rendering.VisibleWidth(chevron)
+	return briefLine(dotSpan(active, r.spinFrame, ui.ColorMuted), s.spans(room), chevron, innerW)
+}
+
+// dotSpan is the dot of a line of work. It blinks in the accent while a call
+// runs.
+func dotSpan(active bool, frame int, role ui.SemanticColor) RowSpan {
+	if active {
+		return paddedIcon(ui.ActivityDot(frame), workDotWidth, ui.ColorAccent2)
+	}
+	return RowSpan{Text: workDot, Role: role}
+}
+
+// nowSpans says what a call does, or did, how long it runs and how many others
+// run beside it, on one row of width cells.
+func (r *Renderer) nowSpans(msg *conversation.ChatMessage, others, width int) []RowSpan {
+	title, active := briefTitle(*msg, renderContext{phase: r.phase, projectPaths: r.projectPaths, tokens: r.Tokens()})
+	title.Metadata = ""
+	var end []RowSpan
+	if active {
+		if seconds := r.spinFrame/1000 - int(msg.ToolStartTime.Unix()); !msg.ToolStartTime.IsZero() && seconds >= longStepSeconds {
+			end = append(end, RowSpan{Text: " · " + rendering.FormatThinkingDuration(time.Duration(seconds)*time.Second), Role: ui.ColorMuted})
+		}
+		if others > 0 {
+			end = append(end, RowSpan{Text: fmt.Sprintf(" · %d more", others), Role: ui.ColorMuted})
+		}
+	}
+	spans := titleSpans(title, workKindOf(msg), width-spansWidth(end))
+	if !active {
+		for i := range spans {
+			spans[i].Role = ui.ColorMuted // it is over
+		}
+	}
+	return append(spans, end...)
+}
+
+// liveLines are the rows of closed work at the end of the chat: what was done,
+// and below it the call that runs or just ended. Before the first call has
+// ended, that call is the line.
+func (r *Renderer) liveLines(group *activityGroup) []PaintLine {
+	_, innerW := r.availableMessageWidths()
+	running := 0
+	for _, msg := range group.messages {
+		if activityRunning(msg) {
+			running++
+		}
+	}
+	chevron := disclosureSuffix(r.Tokens(), false)
+	if len(group.summary.parts) == 0 {
+		room := innerW - workDotWidth - rendering.VisibleWidth(chevron)
+		return []PaintLine{briefLine(dotSpan(running > 0, r.spinFrame, ui.ColorMuted), r.nowSpans(group.now, running-1, room), chevron, innerW)}
+	}
+	branch := RowSpan{Text: workNowBranch, Role: ui.ColorMuted}
+	room := innerW - rendering.VisibleWidth(branch.Text)
+	return []PaintLine{r.summaryLine(group.summary, false, running > 0), briefLine(branch, r.nowSpans(group.now, running-1, room), "", innerW)}
 }
 
 func (r *Renderer) renderTurnFold(item *renderItem, fold *turnFold) []string {
-	line := r.summaryLine(fold.summary, r.expanded[fold.id])
+	line := r.summaryLine(fold.summary, r.expanded[fold.id], false)
 	item.Native = []PaintLine{buildPlainBodyLine(""), line}
 	return []string{"", line.PlainText()}
 }
@@ -421,15 +512,23 @@ func (r *Renderer) renderTurnFold(item *renderItem, fold *turnFold) []string {
 // open, each on a row of its own.
 func (r *Renderer) renderBriefActivity(item *renderItem, group *activityGroup, width int) []string {
 	_, innerW := r.availableMessageWidths()
-	head := r.summaryLine(group.summary, r.expanded[group.id])
-	lines := []string{"", head.PlainText()}
-	native := []PaintLine{buildPlainBodyLine(""), head}
+	var heads []PaintLine
+	if group.now != nil && !r.expanded[group.id] {
+		heads = r.liveLines(group)
+	} else {
+		heads = []PaintLine{r.summaryLine(group.summary, r.expanded[group.id], group.active)}
+	}
+	rows := 1 + len(heads) + len(group.visible)
+	lines, native := append(make([]string, 0, rows), ""), append(make([]PaintLine, 0, rows), buildPlainBodyLine(""))
+	for _, head := range heads {
+		lines, native = append(lines, head.PlainText()), append(native, head)
+	}
 	group.leafRows = make(map[int]string)
 	var paneMap []PaneLineInfo
 	var paneIDs []string
-	active, pending := false, false
-	column := iconColumn(r.Tokens().NerdFont())
-	indent := RowSpan{Text: strings.Repeat(" ", column), Role: ui.ColorMuted}
+	active, pending := group.active, false
+	column := workDotWidth
+	indent := RowSpan{Text: workIndent, Role: ui.ColorMuted}
 	// space gives the finger a second row for the call above it.
 	space := func(id string) {
 		if !r.phone {
@@ -467,6 +566,7 @@ func (r *Renderer) renderBriefActivity(item *renderItem, group *activityGroup, w
 			continue
 		}
 		ctx := r.buildRenderContext(msg)
+		ctx.briefLeaf = true
 		ctx.innerW = max(1, innerW-column)
 		ctx.contentWidth = max(1, ctx.innerW-toolBodyGutterWidth)
 		if r.phone {
@@ -493,33 +593,37 @@ func (r *Renderer) renderBriefActivity(item *renderItem, group *activityGroup, w
 	return lines
 }
 
-// renderBriefWork paints one call: its icon and title on one row, then its
-// full body when it is open.
+// renderBriefWork paints one call: its dot, or its icon below an opened line, and
+// its title on one row, then its full body when it is open.
 func renderBriefWork(msg conversation.ChatMessage, ctx renderContext) messageLines {
 	open := ctx.disclosure == DisclosureExpanded
 	title, active := briefTitle(msg, ctx)
 	kind := workKindOf(&msg)
-	nerd := ctx.tokens.NerdFont()
-	icon := iconSpan(workIcons[kind], nerd, ui.ColorMuted)
-	if active {
-		icon = paddedIcon(ui.ActivityDot(ctx.spinFrame), iconColumn(nerd), ui.ColorAccent2)
-	} else if title.Failed {
-		icon.Role = ui.ColorError
+	role := ui.ColorMuted
+	if title.Failed {
+		role = ui.ColorError
 	} else if title.Warning {
-		icon.Role = ui.ColorWarning
+		role = ui.ColorWarning
+	}
+	icon, column := dotSpan(active, ctx.spinFrame, role), workDotWidth
+	if nerd := ctx.tokens.NerdFont(); ctx.briefLeaf {
+		column = iconColumn(nerd)
+		if icon = iconSpan(workIcons[kind], nerd, role); active {
+			icon = paddedIcon(ui.ActivityDot(ctx.spinFrame), column, ui.ColorAccent2)
+		}
 	}
 	var counts []RowSpan
 	if kind == workEdit && !title.Failed {
 		title.Metadata, counts = "", changeCounts(msg.ToolLivedAdded, msg.ToolLivedRemoved)
 	}
 	chevron := disclosureSuffix(ctx.tokens, open)
-	room := ctx.innerW - iconColumn(nerd) - rendering.VisibleWidth(chevron) - spansWidth(counts)
+	room := ctx.innerW - column - rendering.VisibleWidth(chevron) - spansWidth(counts)
 	line := briefLine(icon, append(titleSpans(title, kind, room), counts...), chevron, ctx.innerW)
 	out := messageLines{lines: []string{line.PlainText()}, native: []PaintLine{line}, titleRows: 1, frameSensitive: active}
 	if !open {
 		return out
 	}
-	ctx.brief = false
+	ctx.brief, ctx.briefLeaf = false, false
 	ctx.innerW += ctx.outdent
 	ctx.contentWidth = max(1, ctx.innerW-toolBodyGutterWidth)
 	full := renderMessageContent(msg, ctx, true)
@@ -591,7 +695,7 @@ func titleSpans(title tools.ToolTitle, kind workKind, width int) []RowSpan {
 	if meta != "" {
 		meta = " · " + meta
 	}
-	spans := []RowSpan{{Text: action, Role: actionRole}}
+	spans := append(make([]RowSpan, 0, 3), RowSpan{Text: action, Role: actionRole})
 	left := width - rendering.VisibleWidth(action) - 1
 	if operand != "" {
 		if rendering.VisibleWidth(operand)+rendering.VisibleWidth(meta) > left && rendering.VisibleWidth(meta) > max(8, width/3) {

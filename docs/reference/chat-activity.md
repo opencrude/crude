@@ -100,18 +100,28 @@ setting, so it is the same in all chats, also in later ones.
 
 - The person's messages, questions, errors and recovery always stay.
 - The work between two texts of the agent (calls, edits, thoughts, messages
-  between agents) is one line that says what was done, such as *Edited 2 files,
-  ran 3 commands*. A click or tap opens it in place, and each call opens its
-  own details.
-- When a turn is finished, everything before its last text folds into one line.
-  The first text after a note of the person to the running turn stays: it
-  answers them.
+  between agents) is one sentence that says what was done, such as *Edited
+  server.go +16 -4, ran 2 commands, read 2 files*. What changed comes first. A
+  click or tap opens it in place, and each call opens its own details.
+- Every line of work starts with the same quiet dot, so the texts of the agent
+  stand out. Only the calls in an opened line have the icon of their kind.
+- While the agent works, the newest sentence has a second row with the call that
+  runs: *└ Running go test ./... · 12s*. Between two calls the row keeps the call
+  that just ended, in muted ink, so the chat does not jump. It goes when the
+  agent writes or the turn ends (`callNow`). Before the first call has ended, that
+  call is the line.
+- When a turn is finished, everything before its last text folds into one line
+  that says how long it took and what it changed: *Worked for 2m 07s, edited
+  server.go +16 -4*. The commands and the failures on the way are in the line
+  that opens. The first text after a note of the person to the running turn
+  stays: it answers them.
+- A call that was refused, never started, or failed to edit had no effect. The
+  sentence says *Tried 1 edit · 1 denied*, never that a file was edited
+  (`withoutEffect`).
 - The line comes from the facts of the calls, never from a model, so it costs
   no tokens.
 - Calls of MCP tools are part of that line: *Made 3 MCP calls*, or the name of
-  the one tool, with the plug icon.
-- A running call has no row. The activity strip shows it, and the call that ended
-  before it ([the last action](#the-last-action)).
+  the one tool.
 - The texts of a running turn have no time and no **Read** or **Copy**. The
   answer gets them when the turn ends (`briefProgress`).
 - What the view leaves out has an icon and a number beside **Stop**
@@ -123,23 +133,14 @@ setting, so it is the same in all chats, also in later ones.
 - Find reaches folded text and opens the lines that hide a match. A jump to a
   command does the same.
 
-### The last action
+### The status line
 
-The strip of the compact view joins what the agent does now with what it did just
-before (`chatprojection/last_action.go`):
-
-`[icon] Reading server.go · 4s   ✓ Searched for retry`
-
-- The action that runs comes first: an icon for its kind, a verb and its
-  operand. The call that ended stands behind it, dimmed, in the past tense. A
-  failed one has the error sign. The narrow strip drops it first.
-- Between calls the icon says who the agent waits for, as the logo of the model,
-  or that it thinks. The words of every state start in the same column.
-- `ui.TextTide` goes over the action that runs, as in the full view, and never
-  over the one that ended. The words change at once.
-- A call has one name from its first word to its result. Elapsed time appears after
-  three seconds.
-- Nothing moves when the turn is over.
+Both views show the calls of the agent in the chat. The status line below the
+chat (`ActivityStrip`) says what state the agent is in, how far the plan is, and
+what it waits for. It never repeats a call or joins several of them: a person
+would read the same work in two places. `ui.TextTide` goes over its words while
+the agent works, and nothing moves when the turn is over. Guarded by
+`TestActivityStripLeavesTheCallsToTheChat`.
 
 A change of the view keeps the text at the top of the screen in its place. The
 costs in a long chat are gated in

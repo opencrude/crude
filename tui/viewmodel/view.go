@@ -714,7 +714,7 @@ func (m *App) configurePaneChat(agentID string, view *mainPaneView, rect ui.Rect
 	brief := m.chatBrief()
 	activeML.SetBrief(brief)
 	activeML.SetWorking(activity.Active)
-	screen.SetLiveStep(activeML.LiveStep(), brief)
+	screen.SetBrief(brief)
 	m.searchChatFolds(screen, activeML)
 	activeML.KeepSelected(screen.SelectedRows())
 	// An empty compact composer already has one Stop target.

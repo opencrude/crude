@@ -22,11 +22,8 @@ const ActivityPageDuration = 6000 // milliseconds on the shared presentation clo
 type ActivityStrip struct {
 	source                   statuscenter.AgentActivityView
 	paths                    *rendering.ProjectPaths
-	step                     LiveStep
 	brief                    bool
-	stepped                  bool // the row shows the call of step
 	width                    int
-	words                    int // the columns beside the icon of the compact view
 	theme                    *theme.Theme
 	tokens                   *ui.TokenSet
 	ready, nerd              bool
@@ -67,11 +64,11 @@ func (s *ActivityStrip) SetProjectPaths(paths *rendering.ProjectPaths) {
 // request is sent.
 const briefUpload = 1 << 20
 
-// SetStep gives the strip the call in progress. In the compact view the strip
-// is the only place that shows it, so it comes before the plan.
-func (s *ActivityStrip) SetStep(step LiveStep, brief bool) {
-	if s.step != step || s.brief != brief {
-		s.step, s.brief, s.ready = step, brief, false
+// SetBrief says that the chat shows the compact view. Both views show the calls
+// of the agent in the chat, so the strip never repeats them.
+func (s *ActivityStrip) SetBrief(brief bool) {
+	if s.brief != brief {
+		s.brief, s.ready = brief, false
 	}
 }
 
@@ -100,14 +97,9 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		s.cycleKey, s.resetCycle = key, true
 	}
 	s.pages = s.pages[:0]
-	s.reasoningPreview, s.stepped = false, false
+	s.reasoningPreview = false
 	s.waitStart, s.waitSecond = time.Time{}, -1
 	s.retryAt = time.Time{}
-	s.words = width
-	if s.brief && s.animating() {
-		width = max(0, width-iconColumn(s.nerd))
-		s.words = width
-	}
 	if width <= 0 {
 		return
 	}
@@ -143,6 +135,9 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 		if source.Active {
 			label = "Working"
 		}
+	}
+	if status.Phase == statuscenter.AgentTool && !status.NeedsAction {
+		label = "Working" // the chat names the call
 	}
 	role := ui.ColorActivityText
 	if status.NeedsAction {
@@ -253,12 +248,6 @@ func (s *ActivityStrip) Update(source statuscenter.AgentActivityView, width int,
 			}
 		}
 		s.add(line)
-	} else if line, ok := s.stepLine(source); ok {
-		s.stepped = true
-		s.add(line)
-		s.waitStart = s.step.Since
-		s.addPendingModel(source.PendingModel)
-		return
 	} else if source.Active && livePlan(source.Plan) {
 		s.add(compactPlanLine(source.Plan, width))
 		s.addPendingModel(source.PendingModel)
@@ -284,9 +273,6 @@ func (s *ActivityStrip) addPendingModel(model string) {
 // problemMark is the sign that leads a strip row about a problem: the warning
 // sign the transcript's recovery rows use, or the failed turn's cross.
 func (s *ActivityStrip) problemMark(role ui.SemanticColor) PaintLine {
-	if s.brief && s.animating() {
-		return PaintLine{} // leadIcon has it
-	}
 	glyph := ui.WarningIcon.ForFont(s.nerd)
 	if role == ui.ColorError {
 		glyph = ui.ErrorIcon.ForFont(s.nerd)
@@ -306,7 +292,7 @@ func (s *ActivityStrip) retryLine(heading string) PaintLine {
 	if s.retryReason != "" {
 		spans = append(spans, RowSpan{Text: " · " + s.retryReason, Role: ui.ColorActivityText})
 	}
-	return fitStripLine(markedLine(s.retryMark, spans...), s.words)
+	return fitStripLine(markedLine(s.retryMark, spans...), s.width)
 }
 
 // fitStripLine truncates a row wider than the strip with an ellipsis.
@@ -400,10 +386,10 @@ func compactPlanLine(p *activity.Plan, width int) PaintLine {
 // add packs complete facts when space permits; otherwise it creates a bounded
 // page. Higher-priority facts enter first and are never displaced by later ones.
 func (s *ActivityStrip) add(line PaintLine) {
-	line = fitStripLine(line, s.words)
+	line = fitStripLine(line, s.width)
 	if len(s.pages) > 0 {
 		last := &s.pages[len(s.pages)-1]
-		if last.VisibleWidth()+3+line.VisibleWidth() <= s.words {
+		if last.VisibleWidth()+3+line.VisibleWidth() <= s.width {
 			last.Spans = append(last.Spans, RowSpan{Text: " · ", Role: ui.ColorActivityText})
 			last.Spans = append(last.Spans, line.Spans...)
 			return
@@ -418,18 +404,6 @@ type ActivityLine struct {
 	PaintLine
 	TideCenter float64
 	TextTide   bool
-
-	// Now is the columns of the action that runs, in the compact view. What
-	// follows is the action before it, without the tide.
-	Now int
-}
-
-// Columns is the width of the action that runs now.
-func (a ActivityLine) Columns() int {
-	if a.Now > 0 {
-		return a.Now
-	}
-	return a.VisibleWidth()
 }
 
 // Line returns the current page and animation.
@@ -470,12 +444,12 @@ func (s *ActivityStrip) Presentation(frame int) (ActivityLine, bool) {
 		if seconds != s.waitSecond {
 			s.waitLine = line
 			elapsed := " · <1s"
-			if (s.brief || s.source.Status.Phase != statuscenter.AgentWaiting) && seconds < longStepSeconds {
-				elapsed = "" // most calls and waits end sooner
+			if s.brief && seconds < longStepSeconds {
+				elapsed = "" // most waits end sooner
 			} else if seconds > 0 {
 				elapsed = " · " + rendering.FormatThinkingDuration(time.Duration(seconds)*time.Second)
 			}
-			if line.VisibleWidth()+rendering.VisibleWidth(elapsed) <= s.words {
+			if line.VisibleWidth()+rendering.VisibleWidth(elapsed) <= s.width {
 				s.waitLine.Spans = append(append([]RowSpan(nil), line.Spans...), RowSpan{Text: elapsed, Role: ui.ColorActivityText})
 			}
 			s.waitSecond = seconds
@@ -502,9 +476,6 @@ func (s *ActivityStrip) animating() bool {
 
 func (s *ActivityStrip) animate(line PaintLine, frame int) ActivityLine {
 	forward := s.source.TideForward || s.source.ThinkingDisplay.Kind.IsSummary()
-	if s.brief {
-		return s.live(line, frame, forward)
-	}
 	return ActivityLine{PaintLine: line, TextTide: true, TideCenter: s.tide.Advance(frame, line.VisibleWidth(), forward)}
 }
 

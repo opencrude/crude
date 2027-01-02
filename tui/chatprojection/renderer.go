@@ -53,7 +53,6 @@ type Renderer struct {
 	spinFrame    int
 	activeTyping bool
 	phase        string
-	lastWork     lastWork
 	projectRoot  string
 	projectPaths *rendering.ProjectPaths
 	// pictures prepares the images that messages name. pictureMessages are

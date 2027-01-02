@@ -11,6 +11,7 @@ import (
 	"crude/agent/provider"
 	"crude/tui/ui"
 	"crude/types/conversation"
+	"crude/types/toolresult"
 )
 
 // briefChat is a conversation in the compact view.
@@ -117,7 +118,7 @@ func TestBriefWorkIsOneLineThatOpens(t *testing.T) {
 		reply("a2", "The tests run now."))
 
 	c.shows([]string{"Fix the server", "I look at the server.", "The tests run now.",
-		"Edited server.go +16 -4 · Ran 2 commands · Read 2 files · 1 failed " + ui.DisclosureGlyph(c.r.Tokens(), false)},
+		"● Edited server.go +16 -4, ran 2 commands, read 2 files · 1 failed " + ui.DisclosureGlyph(c.r.Tokens(), false)},
 		[]string{"new e1", "go vet", "routes.go", "package main", "Crude model-a"})
 
 	c.r.ToggleDisclosure("activity:r1")
@@ -128,22 +129,26 @@ func TestBriefWorkIsOneLineThatOpens(t *testing.T) {
 
 	// Closing the line closes what was open inside.
 	c.r.ToggleDisclosure("activity:r1")
-	c.shows([]string{"Read 2 files"}, []string{"new e1", "output of c1", "routes.go"})
+	c.shows([]string{"read 2 files"}, []string{"new e1", "output of c1", "routes.go"})
 	c.r.ToggleDisclosure("activity:r1")
 	c.shows([]string{"routes.go"}, []string{"new e1"})
 }
 
-// A running call has no row: the activity strip shows it. A single call needs
-// no summary; it is its own line.
-func TestBriefRunningCallHasNoRow(t *testing.T) {
+// running is msg before it has ended.
+func running(msg conversation.ChatMessage) conversation.ChatMessage {
+	msg.ToolStatus, msg.ToolPreviewPhase, msg.Content = conversation.ToolStatusCalling, conversation.ToolPreviewStreaming, ""
+	return msg
+}
+
+// The chat shows the call that runs, where its result will be. A single call
+// needs no summary; it is its own line.
+func TestBriefSingleCallIsItsOwnLine(t *testing.T) {
 	c := newBriefChat(t)
 	c.r.SetWorking(true)
-	running := run("c1", "go test ./...", 0)
-	running.ToolStatus, running.ToolPreviewPhase, running.Content = conversation.ToolStatusCalling, conversation.ToolPreviewStreaming, ""
-	c.add(user("u", "Test it"), running)
-	c.shows([]string{"Test it"}, []string{"go test"})
-	if got := c.rowIDs(); !slices.Equal(got, []string{"u"}) {
-		t.Fatalf("rows %v, want only the prompt", got)
+	c.add(user("u", "Test it"), running(run("c1", "go test ./...", 0)))
+	c.shows([]string{"Running go test ./..."}, nil)
+	if got := c.rowIDs(); !slices.Equal(got, []string{"u", "c1"}) {
+		t.Fatalf("rows %v, want the prompt and its call", got)
 	}
 	c.messages[1] = run("c1", "go test ./...", 0)
 	c.messages[1].Time = c.clock
@@ -151,6 +156,69 @@ func TestBriefRunningCallHasNoRow(t *testing.T) {
 	c.shows([]string{"Ran go test ./..."}, []string{"output of c1"})
 	c.r.ToggleDisclosure("c1")
 	c.shows([]string{"output of c1"}, nil)
+}
+
+// While the agent works, the line of the newest work has one more row: the call
+// that runs, or the one that just ended. It keeps its height between two calls
+// and gives the row back when the agent writes.
+func TestBriefNamesTheCallInProgressBelowTheWork(t *testing.T) {
+	c := newBriefChat(t)
+	c.r.SetWorking(true)
+	work := func() []string {
+		c.text()
+		rows, _, _ := c.r.ExportMessageRows(100)
+		for _, row := range rows {
+			if row.ID == "activity:r1" {
+				lines := slices.Clone(row.Lines[1:])
+				for i := range lines {
+					lines[i] = strings.TrimRight(strings.TrimSuffix(strings.Replace(lines[i], "○", "●", 1), ui.DisclosureGlyph(c.r.Tokens(), false)), " ")
+				}
+				return lines
+			}
+		}
+		t.Fatalf("no line of work in %v", c.rowIDs())
+		return nil
+	}
+	want := func(lines ...string) {
+		t.Helper()
+		if got := work(); !slices.Equal(got, lines) {
+			t.Fatalf("the work reads %q, want %q", got, lines)
+		}
+	}
+	replace := func(id string, msg conversation.ChatMessage) {
+		for i := range c.messages {
+			if c.messages[i].InternalID == id {
+				msg.Time = c.messages[i].Time
+				c.messages[i] = msg
+			}
+		}
+		c.add()
+	}
+	c.add(user("u", "Fix it"), running(call("r1", "read_file", "server.go", "x")), running(call("r2", "read_file", "routes.go", "x")))
+	want("● Reading routes.go · 1 more")
+	replace("r1", call("r1", "read_file", "server.go", "x"))
+	want("● Read server.go", "  └ Reading routes.go")
+	replace("r2", call("r2", "read_file", "routes.go", "x"))
+	want("● Read 2 files", "  └ Read routes.go")
+	c.add(running(run("c1", "go test ./...", 0)))
+	want("● Read 2 files", "  └ Running go test ./...")
+	replace("c1", run("c1", "go test ./...", 1))
+	want("● Ran 1 command, read 2 files · 1 failed", "  └ Command failed go test ./...")
+	c.add(reply("a", "The test needs a port."))
+	want("● Ran 1 command, read 2 files · 1 failed")
+}
+
+// A refused or failed edit changed nothing, so no line says that it did.
+func TestBriefNeverClaimsAnEditThatDidNotHappen(t *testing.T) {
+	c := newBriefChat(t)
+	c.r.SetWorking(true)
+	denied, failed := edit("e1", "server.go", 2, 1), edit("e2", "server.go", 4, 4)
+	denied.ToolStatus, denied.PermTag, denied.ToolOutcome.State, denied.Content = conversation.ToolStatusError, "denied", toolresult.Denied, "The person refused it."
+	failed.ToolStatus, failed.ToolOutcome.State, failed.Content = conversation.ToolStatusError, toolresult.Failed, "Error: no match"
+	c.add(user("u", "Fix it"), reply("a1", "I change the port."), denied, failed, run("c1", "go test ./...", 0), reply("a2", "I could not change it."))
+	c.shows([]string{"● Tried 2 edits, ran 1 command · 1 failed · 1 denied"}, []string{"Edited", "+2", "+4"})
+	c.r.SetWorking(false)
+	c.shows([]string{"● Worked for 50s "}, []string{"dited", "+2", "+4"})
 }
 
 // When a turn ends, its work folds into one line above the answer. The line
@@ -163,14 +231,14 @@ func TestBriefFinishedTurnFolds(t *testing.T) {
 	c.shows([]string{"I look at the server.", "I change it.", "The server works."}, []string{"Worked for"})
 
 	c.r.SetWorking(false)
-	c.shows([]string{"Fix the server", "Worked for 1m 00s · Edited server.go +12 -3 · Ran go test ./... · Read server.go " + ui.DisclosureGlyph(c.r.Tokens(), false), "The server works."},
+	c.shows([]string{"Fix the server", "● Worked for 1m 00s, edited server.go +12 -3 " + ui.DisclosureGlyph(c.r.Tokens(), false), "The server works."},
 		[]string{"I look at the server.", "I change it."})
 	if got, want := c.rowIDs(), []string{"u1", "turn:a3", "a3"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %v, want %v", got, want)
 	}
 
 	c.r.ToggleDisclosure("turn:a3")
-	c.shows([]string{"Worked for", "I look at the server.", "I change it.", "Read server.go", "Edited server.go +12 -3 · Ran go test"}, []string{"new e1"})
+	c.shows([]string{"Worked for", "I look at the server.", "I change it.", "Read server.go", "Edited server.go +12 -3, ran 1 command"}, []string{"new e1"})
 
 	c.r.SetWorking(true)
 	c.add(user("u2", "Now the client"), reply("b1", "I look at the client."), call("r2", "read_file", "client.go", "package main"))
@@ -245,7 +313,7 @@ func TestBriefOpenedLineStaysInView(t *testing.T) {
 	}
 	line := func(id string) int { return c.r.vl.LineOfItem(c.r.vl.byID[id]) + 1 - c.scroll.Offset() }
 	c.text()
-	if !c.scroll.AutoScroll() || line("activity:r0") != 19 {
+	if !c.scroll.AutoScroll() || line("activity:r0") != 18 {
 		t.Fatalf("the line starts on row %d", line("activity:r0"))
 	}
 	c.r.ToggleDisclosure("activity:r0")
@@ -261,7 +329,7 @@ func TestBriefOpenedLineStaysInView(t *testing.T) {
 	}
 	c.r.ToggleDisclosure("activity:r0")
 	c.text()
-	if got := line("activity:r0"); got != 19 || !c.scroll.AutoScroll() {
+	if got := line("activity:r0"); got != 18 || !c.scroll.AutoScroll() {
 		t.Fatalf("the closed line is on row %d, following %v", got, c.scroll.AutoScroll())
 	}
 }
@@ -460,7 +528,7 @@ func TestBriefJumpToCommandOpensItsTurn(t *testing.T) {
 	c := newBriefChat(t)
 	messages, execution := commandRevealFixture(100)
 	c.add(messages...)
-	c.shows([]string{"Ran 99 commands"}, []string{"build-50"})
+	c.shows([]string{"Worked for 33m 00s"}, []string{"build-50"})
 	id, ok := c.r.RevealCommand(execution)
 	if !ok || id != "command-50" {
 		t.Fatalf("the jump went to %q, %v", id, ok)
@@ -472,12 +540,13 @@ func TestBriefJumpToCommandOpensItsTurn(t *testing.T) {
 	}
 }
 
-// The summary fits a phone: counts replace phrases, and a failure stays.
+// The sentence fits a phone: the least important work goes first, and a failure
+// stays. A finished turn says how long it took and what it changed.
 func TestBriefSummaryFitsNarrowRows(t *testing.T) {
-	s := workSummary{worked: 192 * time.Second, failed: 1, parts: []workPart{
-		{kind: workEdit, full: "Edited 3 files", short: "3 edited", added: 145, removed: 30},
-		{kind: workRun, full: "Ran 12 commands", short: "12 commands"},
-		{kind: workRead, full: "Read 21 files", short: "21 read"},
+	s := workSummary{failed: 1, parts: []workPart{
+		{kind: workEdit, full: "Edited server.go", short: "Edited 1 file", added: 145, removed: 30},
+		{kind: workRun, full: "Ran 12 commands", short: "Ran 12 commands"},
+		{kind: workRead, full: "Read 21 files", short: "Read 21 files"},
 	}}
 	for width := 20; width <= 120; width++ {
 		spans := s.spans(width)
@@ -489,9 +558,18 @@ func TestBriefSummaryFitsNarrowRows(t *testing.T) {
 			t.Fatalf("at %d cells the failure is gone: %q", width, text)
 		}
 	}
-	if got := (PaintLine{Spans: s.spans(120)}).PlainText(); got != "Worked for 3m 12s · Edited 3 files +145 -30 · Ran 12 commands · Read 21 files · 1 failed" {
-		t.Fatalf("a wide row says %q", got)
+	says := func(width int, want string) {
+		t.Helper()
+		if got := (PaintLine{Spans: s.spans(width)}).PlainText(); got != want {
+			t.Fatalf("%d cells say %q, want %q", width, got, want)
+		}
 	}
+	says(120, "Edited server.go +145 -30, ran 12 commands, read 21 files · 1 failed")
+	says(66, "Edited 1 file +145 -30, ran 12 commands, read 21 files · 1 failed")
+	says(52, "Edited 1 file +145 -30, ran 12 commands · 1 failed")
+	s.worked = 192 * time.Second
+	says(120, "Worked for 3m 12s, edited server.go +145 -30")
+	says(30, "Worked for 3m 12s")
 }
 
 // denseBrief is a long conversation: turns with texts, reads, edits and

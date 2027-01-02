@@ -124,6 +124,6 @@ Only work moves: the logo of a working agent breathes, and a small arc turns.
 The context line in the header (`ui.Level`) glides to its new length, and a soft
 light runs along it while the agent works. Its bright end is the part that the last
 request added.
-In the status line the tide goes over the action that runs, and the last action
-stays quiet behind it ([the last action](chat-activity.md#the-last-action)).
+In the status line the tide goes over the state of the agent. The calls it makes
+are in the chat ([the status line](chat-activity.md#the-status-line)).
 Nothing moves to decorate, and nothing moves while Crude waits for a person.

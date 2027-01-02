@@ -203,8 +203,11 @@ func TestAgentActivityStripHasStableGeometryAndPaintOnlyTide(t *testing.T) {
 			t.Fatalf("phase %s moved the page", phase)
 		}
 		label := string(phase)
-		if phase == statuscenter.AgentCancelled {
+		switch phase {
+		case statuscenter.AgentCancelled:
 			label = "Stopped"
+		case statuscenter.AgentTool:
+			label = "Working" // the chat names the call
 		}
 		if !strings.Contains(shellBufferRow(app, y), label) {
 			t.Fatalf("phase %s missing from stable strip", phase)

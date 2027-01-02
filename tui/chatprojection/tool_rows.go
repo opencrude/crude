@@ -64,11 +64,10 @@ func paintToolTitle(title tools.ToolTitle, status string, active, settled bool, 
 		titleRole, iconRole = ui.ColorWarning, ui.ColorWarning
 		dot = "○ "
 	}
-	spans := []RowSpan{
-		{Text: "│ ", Role: ui.ColorBorder},
-		{Text: dot, Role: iconRole},
-		{Text: rendering.SanitizeForTerminal(title.Action), Role: titleRole},
-	}
+	spans := append(make([]RowSpan, 0, 7), // with room for the chevron
+		RowSpan{Text: "│ ", Role: ui.ColorBorder},
+		RowSpan{Text: dot, Role: iconRole},
+		RowSpan{Text: rendering.SanitizeForTerminal(title.Action), Role: titleRole})
 	if title.Operand != "" {
 		spans = append(spans, RowSpan{Text: " " + rendering.SanitizeForTerminal(title.Operand), Role: ui.ColorToolOperand})
 	}

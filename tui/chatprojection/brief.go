@@ -15,13 +15,15 @@ import (
 //
 //   - The person's messages, questions, errors and recovery stay.
 //   - Work between two texts of the agent (calls, edits, thoughts, messages
-//     between agents) is one line that says what was done. It opens in place.
+//     between agents) is one sentence that says what was done. It opens in place.
+//   - While the agent works, the newest sentence has a second row: the call that
+//     runs, or the one that just ended. The row stays until the agent writes or
+//     the turn ends, so the chat does not jump between two calls.
 //   - When a turn is finished, everything before its last text folds into one
 //     line, so an old turn reads as question, work, answer. What the agent said
 //     first to a note of the person stays: it answers them.
 //
-// The summary comes from the facts of the calls, never from a model. The
-// activity strip shows the call in progress, so a running call has no row.
+// The sentence comes from the facts of the calls, never from a model.
 
 // briefRole says what the compact view does with a message.
 type briefRole uint8
@@ -350,29 +352,38 @@ func (r *Renderer) addBriefItems(build *itemBuild, from, to int, foundOnly bool)
 			i++
 			continue
 		}
-		members := []*conversation.ChatMessage{msg}
-		end := i + 1
-		for ; end < to; end++ {
-			next := messages[end]
-			if r.activityEligibleCached(next) {
-				members = append(members, next)
-			} else if !r.activityInvisible(next) {
-				break
-			}
-		}
-		id := "activity:" + msg.InternalID
-		if !r.expanded[id] {
-			members = slices.DeleteFunc(members, activityRunning)
-		}
-		switch len(members) {
-		case 0:
-		case 1:
-			build.add(i, r.activityMessageItem(members[0], build.previous, build.changed))
-		default:
-			build.add(i, r.activityGroupItem(members, build.previous, build.changed))
+		members, end := r.activityRun(i, to)
+		if len(members) == 1 {
+			build.add(i, r.activityMessageItem(msg, build.previous, build.changed))
+		} else {
+			build.add(i, r.activityGroupItem(members, r.callNow(members, end), build.previous, build.changed))
 		}
 		i = end
 	}
+}
+
+// callNow is the call to name below the work that ends at flat row end: the
+// newest that runs, or else the newest that ended. It is nil for work that the
+// agent has left behind.
+func (r *Renderer) callNow(members []*conversation.ChatMessage, end int) *conversation.ChatMessage {
+	if !r.working {
+		return nil
+	}
+	for _, msg := range r.activityFlat[end:] {
+		if !msg.WaitingAtTail() && !r.activityInvisible(msg) {
+			return nil
+		}
+	}
+	var last *conversation.ChatMessage
+	for _, msg := range slices.Backward(members) {
+		if activityRunning(msg) {
+			return msg
+		}
+		if last == nil && msg.Role == conversation.RoleTool {
+			last = msg
+		}
+	}
+	return last
 }
 
 // lastText is the flat row of the last text of the agent in [from, to), or
@@ -431,7 +442,7 @@ const turnFoldPrefix = "turn:"
 
 // turnFoldItem is the line for the flat rows [from, to) before the text at to.
 // The text names it: an earlier page of history can add rows at its start.
-func (r *Renderer) turnFoldItem(from, to int, previous map[string]renderItem) renderItem {
+func (r *Renderer) turnFoldItem(from, to int, previous map[string]*renderItem) renderItem {
 	messages := r.activityFlat
 	fold := &turnFold{id: turnFoldPrefix + messages[to].InternalID, start: from, end: to}
 	fold.summary = r.workSummary(messages[from:to])
@@ -442,10 +453,11 @@ func (r *Renderer) turnFoldItem(from, to int, previous map[string]renderItem) re
 	if ended := messages[to].Time; !began.IsZero() && ended.After(began) {
 		fold.summary.worked = ended.Sub(began)
 	}
-	item, ok := previous[fold.id]
+	before, ok := previous[fold.id]
 	if !ok {
 		return renderItem{ID: fold.id, Height: 2, Dirty: true, Data: fold}
 	}
+	item := *before
 	old, ok := item.Data.(*turnFold)
 	item.Dirty = item.Dirty || !ok || !old.summary.equal(fold.summary)
 	item.Data = fold

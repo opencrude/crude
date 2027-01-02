@@ -111,7 +111,12 @@ func (pl PaintLine) PlainText() string {
 	if len(pl.Spans) == 1 {
 		return pl.Spans[0].Text
 	}
+	size := 0
+	for _, s := range pl.Spans {
+		size += len(s.Text)
+	}
 	var b strings.Builder
+	b.Grow(size)
 	for _, s := range pl.Spans {
 		b.WriteString(s.Text)
 	}

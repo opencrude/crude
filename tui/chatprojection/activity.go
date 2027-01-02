@@ -26,7 +26,8 @@ type activityGroup struct {
 	leafRows       map[int]string
 	paneIDs        []string
 	label          string
-	summary        workSummary // the compact view's line
+	summary        workSummary               // the compact view's line
+	now            *conversation.ChatMessage // the call below that line while the agent works
 	visible        []*conversation.ChatMessage
 	paneBackground bool
 }
@@ -738,11 +739,9 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 			}
 		}
 	}
-	previous := make(map[string]renderItem, max(0, len(oldItems)-keep))
-	if keep < len(oldItems) {
-		for _, item := range oldItems[keep:] {
-			previous[item.ID] = item
-		}
+	previous := make(map[string]*renderItem, max(0, len(oldItems)-keep))
+	for i := keep; i < len(oldItems); i++ {
+		previous[oldItems[i].ID] = &oldItems[i]
 	}
 	build := itemBuild{items: make([]renderItem, 0, max(0, len(oldItems)-keep)+1), starts: r.activityItemStart[:keep], previous: previous, changed: changed}
 	if r.brief {
@@ -759,14 +758,7 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 			i++
 			continue
 		}
-		end := i + 1
-		members := []*conversation.ChatMessage{msg}
-		for end < len(messages) && (r.activityEligibleCached(messages[end]) || r.activityInvisible(messages[end])) {
-			if r.activityEligibleCached(messages[end]) {
-				members = append(members, messages[end])
-			}
-			end++
-		}
+		members, end := r.activityRun(i, len(messages))
 		// A batch leaf starts in its tree, even before its siblings arrive.
 		// Independent singleton calls retain their ordinary informative row. A
 		// failure that the agent left behind does not: it folds as its group would.
@@ -775,7 +767,7 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 			i = end
 			continue
 		}
-		build.add(i, r.activityGroupItem(members, previous, changed))
+		build.add(i, r.activityGroupItem(members, nil, previous, changed))
 		i = end
 	}
 	items := build.items
@@ -821,7 +813,7 @@ func (r *Renderer) deriveActivityItems(flatFrom, from int, changed map[string]bo
 type itemBuild struct {
 	items    []renderItem
 	starts   []int
-	previous map[string]renderItem
+	previous map[string]*renderItem
 	changed  map[string]bool
 }
 
@@ -830,22 +822,44 @@ func (b *itemBuild) add(start int, item renderItem) {
 	b.starts = append(b.starts, start)
 }
 
+// activityRun is the activity that starts at flat row from and where it ends,
+// before the first row below to that is none.
+func (r *Renderer) activityRun(from, to int) (members []*conversation.ChatMessage, end int) {
+	count := 0
+	for end = from; end < to; end++ {
+		if r.activityEligibleCached(r.activityFlat[end]) {
+			count++
+		} else if !r.activityInvisible(r.activityFlat[end]) {
+			break
+		}
+	}
+	members = make([]*conversation.ChatMessage, 0, count)
+	for _, member := range r.activityFlat[from:end] {
+		if r.activityEligibleCached(member) {
+			members = append(members, member)
+		}
+	}
+	return members, end
+}
+
 // activityGroupItem is the item of a run of activity. It keeps the rendered
-// rows of the previous item while nothing in it changed.
-func (r *Renderer) activityGroupItem(members []*conversation.ChatMessage, previous map[string]renderItem, changed map[string]bool) renderItem {
+// rows of the previous item while nothing in it changed. now is the call that
+// the compact view names below its line, or nil.
+func (r *Renderer) activityGroupItem(members []*conversation.ChatMessage, now *conversation.ChatMessage, previous map[string]*renderItem, changed map[string]bool) renderItem {
 	group := newActivityGroup(members)
+	group.now = now
 	r.updateActivityVisibility(group)
 	for _, member := range members {
 		r.activityParents[member.InternalID] = group.id
 	}
-	item, ok := previous[group.id]
-	if !ok {
-		item = renderItem{ID: group.id, Height: 2, Dirty: true}
+	item := renderItem{ID: group.id, Height: 2, Dirty: true}
+	if old, ok := previous[group.id]; ok {
+		item = *old
 	}
 	if old, ok := item.Data.(*activityGroup); ok {
 		group.leafRows = old.leafRows
 		group.paneIDs = old.paneIDs
-		if old.active != group.active || len(old.messages) != len(group.messages) || len(old.visible) != len(group.visible) {
+		if old.active != group.active || (old.now == nil) != (now == nil) || now != nil && old.now.InternalID != now.InternalID || len(old.messages) != len(group.messages) || len(old.visible) != len(group.visible) {
 			item.Dirty = true
 		} else {
 			for j, member := range group.messages {
@@ -958,8 +972,9 @@ func activityRoundID(msg *conversation.ChatMessage) string {
 	return msg.InternalID
 }
 
-func (r *Renderer) activityMessageItem(msg *conversation.ChatMessage, previous map[string]renderItem, changed map[string]bool) renderItem {
-	if item, ok := previous[msg.InternalID]; ok {
+func (r *Renderer) activityMessageItem(msg *conversation.ChatMessage, previous map[string]*renderItem, changed map[string]bool) renderItem {
+	if old, ok := previous[msg.InternalID]; ok {
+		item := *old
 		item.Data = msg
 		if changed[msg.InternalID] || msg.CachedLines == nil {
 			item.Dirty = true
@@ -1013,8 +1028,9 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 	}
 	band := group.paneBackground && r.expanded[group.id]
 	chevron := disclosureSuffix(r.Tokens(), r.expanded[group.id])
-	lines := []string{""}
-	native := []PaintLine{buildPlainBodyLine("")}
+	rows := 4 + len(group.visible) // most calls are one row
+	lines := append(make([]string, 0, rows), "")
+	native := append(make([]PaintLine, 0, rows), buildPlainBodyLine(""))
 	for i, text := range rendering.WordWrap(label+chevron, max(1, innerW-4)) {
 		prefix := []RowSpan{{Text: "│   ", Role: ui.ColorBorder}}
 		if i == 0 {
@@ -1077,11 +1093,12 @@ func (r *Renderer) renderActivity(item *renderItem, group *activityGroup, width 
 				native = append(native, row)
 				continue
 			}
-			spans := append([]RowSpan(nil), row.Spans...)
-			if len(spans) > 0 && strings.HasPrefix(spans[0].Text, "│ ") {
+			spans := make([]RowSpan, 0, len(row.Spans)+1)
+			if len(row.Spans) > 0 && strings.HasPrefix(row.Spans[0].Text, "│ ") {
+				spans = append(spans, row.Spans...)
 				spans[0].Text = branch + strings.TrimPrefix(spans[0].Text, "│ ")
 			} else {
-				spans = append([]RowSpan{{Text: branch, Role: ui.ColorBorder}}, spans...)
+				spans = append(append(spans, RowSpan{Text: branch, Role: ui.ColorBorder}), row.Spans...)
 			}
 			pl := row
 			pl.Spans, pl.PaneBackground = spans, row.PaneBackground || band

@@ -103,6 +103,7 @@ type renderContext struct {
 	// brief paints the compact view (brief_render.go). A body that opens
 	// under an indented title starts outdent columns before the title.
 	brief          bool
+	briefLeaf      bool // a call below the opened line of its work
 	outdent        int
 	actions        messageActions
 	streamBody     *streamBodyCache

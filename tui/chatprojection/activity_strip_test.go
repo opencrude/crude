@@ -56,6 +56,27 @@ func TestActivityStripPinsUploadWaitAndActionsAheadOfOptionalFacts(t *testing.T)
 	}
 }
 
+// Both views show the calls of the agent in the chat. The status line says what
+// state the agent is in and how far the plan is, and never repeats a call.
+func TestActivityStripLeavesTheCallsToTheChat(t *testing.T) {
+	th := theme.DefaultDark()
+	tokens := ui.NewTokenSet(th)
+	for _, brief := range []bool{false, true} {
+		var strip ActivityStrip
+		strip.SetBrief(brief)
+		view := statuscenter.AgentActivityView{Active: true, Status: statuscenter.AgentStatusSnapshot{Phase: statuscenter.AgentTool, Detail: "Running exec_command"}}
+		strip.Update(view, 90, th, tokens)
+		if got := strip.Line(1000).PlainText(); got != "Working" {
+			t.Fatalf("brief=%v: %q", brief, got)
+		}
+		view.Plan = &activity.Plan{ID: "plan", Revision: 1, Total: 3, Completed: 1, Steps: []activity.Step{{Number: 2, Status: "in_progress"}}}
+		strip.Update(view, 90, th, tokens)
+		if got := strip.Line(1000).PlainText(); got != "1/3 done · Working on 2" {
+			t.Fatalf("brief=%v with a plan: %q", brief, got)
+		}
+	}
+}
+
 func TestActivityStripPacksThenRotatesPlanFactsInOrder(t *testing.T) {
 	th := theme.DefaultDark()
 	tokens := ui.NewTokenSet(th)
@@ -489,7 +510,7 @@ func TestActivityStripShowsPendingModelChangeAndItsHandoff(t *testing.T) {
 	for frame := 0; frame < 4*ActivityPageDuration; frame += ActivityPageDuration / 2 {
 		shown = append(shown, strip.Line(frame).PlainText())
 	}
-	if all := strings.Join(shown, "\n"); !strings.Contains(all, "Running read_file") || !strings.Contains(all, "Will switch to model-b after this step") {
+	if all := strings.Join(shown, "\n"); !strings.Contains(all, "Working") || !strings.Contains(all, "Will switch to model-b after this step") {
 		t.Fatalf("strip = %q; want the work and the pending model change", shown)
 	}
 	view.Status.Phase, view.Status.TotalBytes, view.Status.UploadedBytes = statuscenter.AgentUploading, 1000, 10

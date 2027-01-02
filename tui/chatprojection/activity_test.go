@@ -99,7 +99,7 @@ func TestSpeechAndLookupsJoinTheActivity(t *testing.T) {
 	}
 	r.SetBrief(true)
 	rows, _, _ = r.ExportMessageRows(200)
-	if text := strings.Join(rows[0].Lines, "\n"); !strings.Contains(text, "Made 2 voice clips") {
+	if text := strings.Join(rows[0].Lines, "\n"); !strings.Contains(text, "made 2 voice clips") {
 		t.Errorf("the compact view does not name the clips: %s", text)
 	}
 }
