@@ -78,8 +78,7 @@ func fixtureCatalog(t *testing.T, source string) (*Catalog, string) {
 	if err := os.MkdirAll(tmp, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Pi saves complete outputs in the system's temporary folder; the
-	// snapshot of a database is made there too.
+	// Pi saves complete outputs in the system's temporary folder.
 	t.Setenv("TMPDIR", tmp)
 	t.Setenv("TMP", tmp)
 	t.Setenv("TEMP", tmp)

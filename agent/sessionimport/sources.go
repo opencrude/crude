@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 )
 
 //go:embed sources.json
@@ -60,8 +62,12 @@ func HostEnvironment() Environment {
 	return Environment{Home: home, GOOS: runtime.GOOS, Getenv: os.Getenv}
 }
 
-// Sources returns the agents that Crude can read, in sources.json order.
-func Sources() []Source {
+// Sources returns the agents that Crude can read, in sources.json order. The
+// list is the caller's own, but not what its entries hold.
+func Sources() []Source { return slices.Clone(readSources()) }
+
+// readSources reads the list once: every row of a chat list asks for its source.
+var readSources = sync.OnceValue(func() []Source {
 	var data struct {
 		Sources []Source `json:"sources"`
 	}
@@ -69,11 +75,11 @@ func Sources() []Source {
 		panic(fmt.Sprintf("sessionimport: sources.json: %v", err))
 	}
 	return data.Sources
-}
+})
 
 // SourceByID returns the source with an id.
 func SourceByID(id string) (Source, bool) {
-	for _, source := range Sources() {
+	for _, source := range readSources() {
 		if source.ID == id {
 			return source, true
 		}

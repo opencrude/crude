@@ -38,6 +38,19 @@ func (i *Index) Complete(ctx context.Context, c *Catalog, e Entry, version strin
 	return opened.Record, nil
 }
 
+// Newest reads an entire session as it is now, for a save that no opening came
+// before.
+func (i *Index) Newest(ctx context.Context, c *Catalog, e Entry) (*Session, error) {
+	opened, err := i.open(ctx, c, e, wholeRecord)
+	if err != nil {
+		return nil, err
+	}
+	return opened.Record, nil
+}
+
+// wholeRecord is the version of a read that compares with no earlier one.
+const wholeRecord = "whole"
+
 func (i *Index) resolve(c *Catalog, selected Entry) (Entry, *indexRoot, string, error) {
 	for _, e := range i.snapshot().page.Entries {
 		if e.Store == "" || e.Store != selected.Store || e.Source != selected.Source || e.ID != selected.ID || e.Locator != selected.Locator || !e.Modified.Equal(selected.Modified) || !e.Updated.Equal(selected.Updated) || e.Size != selected.Size {
@@ -69,18 +82,10 @@ func (i *Index) open(ctx context.Context, c *Catalog, selected Entry, expected s
 	case "pi", "codex", "claude":
 		record, version, err = r.readFile(ctx, e, key, expected)
 	default:
-		var store *openStore
-		store, err = openStoreAt(ctx, r.source, r.spec, r.path)
-		if err != nil {
-			return Opening{}, err
-		}
-		defer store.release()
-		for _, ref := range store.refs {
-			if ref.Key == key {
-				record, err = store.read(ctx, ref)
-				break
-			}
-		}
+		record, err = readStored(ctx, r.source, r.spec, r.path, key)
+	}
+	if errors.Is(err, errStoreChanging) {
+		return Opening{}, ErrSourceChanged
 	}
 	if err != nil {
 		return Opening{}, err
@@ -90,6 +95,9 @@ func (i *Index) open(ctx context.Context, c *Catalog, selected Entry, expected s
 	}
 	if err = ctx.Err(); err != nil {
 		return Opening{}, err
+	}
+	if expected == wholeRecord {
+		return Opening{Entry: e, Record: record}, nil
 	}
 	partial := version != "" && expected == ""
 	if version == "" {
@@ -259,7 +267,7 @@ func (r *indexRoot) readPath(ctx context.Context, path string) (*Session, error)
 	if err != nil {
 		return nil, err
 	}
-	store := openStore{root: r.path, source: r.source, spec: r.spec, provider: p}
+	store := openStore{root: r.path, view: &storeView{dir: r.path}, source: r.source, spec: r.spec, provider: p}
 	for _, ref := range refs {
 		if ref.DisplayPath == path {
 			return store.read(ctx, ref)
@@ -298,19 +306,9 @@ func (c *Catalog) Original(ctx context.Context, e Entry, account string) (*Sessi
 				return nil, statErr
 			}
 			e.Size, e.Modified = info.Size(), info.ModTime()
-			record, _, err = r.readFile(ctx, e, key, "whole")
+			record, _, err = r.readFile(ctx, e, key, wholeRecord)
 		default:
-			store, openErr := openStoreAt(ctx, r.source, r.spec, r.path)
-			if openErr != nil {
-				return nil, openErr
-			}
-			defer store.release()
-			for _, ref := range store.refs {
-				if ref.Key == key {
-					record, err = store.read(ctx, ref)
-					break
-				}
-			}
+			record, err = readStored(ctx, r.source, r.spec, r.path, key)
 		}
 		if err != nil {
 			return nil, err

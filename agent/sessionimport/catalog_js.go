@@ -33,6 +33,11 @@ func (*Index) Complete(context.Context, *Catalog, Entry, string) (*Session, erro
 	return nil, errReadOnTheCore
 }
 
+// Newest runs on the core's computer.
+func (*Index) Newest(context.Context, *Catalog, Entry) (*Session, error) {
+	return nil, errReadOnTheCore
+}
+
 // Original reads the program's history only on the core's computer.
 func (*Catalog) Original(context.Context, Entry, string) (*Session, error) {
 	return nil, errReadOnTheCore

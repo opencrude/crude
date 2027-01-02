@@ -72,7 +72,11 @@ func stampOf(e sessionimport.Entry) *importStamp {
 	if e.Store == "" {
 		return nil
 	}
-	return &importStamp{Size: e.Size, Modified: e.Modified.UTC(), Updated: e.Updated.UTC()}
+	modified := e.Modified
+	if e.Size == 0 {
+		modified = e.Updated // a session in a database has only its own time
+	}
+	return &importStamp{Size: e.Size, Modified: modified.UTC(), Updated: e.Updated.UTC()}
 }
 
 type importLedgerEntry struct {

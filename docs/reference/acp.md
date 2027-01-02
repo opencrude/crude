@@ -214,7 +214,10 @@ and first user text. Codex writes its instructions and tools before the first
 prompt, so its header can take 1 MB. An entry names its parent (`Entry.Parent`)
 when a subagent ran it. A session without a message of a person is not an
 entry. `HistoryBrowse` leaves out the sessions that Crude started itself over
-ACP (`session.WithoutOwnHistory`): their chat is already in Crude. A database and WAL form one change unit. The index
+ACP (`session.WithoutOwnHistory`): their chat is already in Crude. A database and WAL form one change unit: after a
+change the store is listed again, and only the sessions that changed are read.
+A session in a database has its own time, not that of its file or project, and
+its locator names the agent's own folder, never the private view. The index
 keeps metadata, not transcript bodies, credentials or program arguments.
 An explicit literal program home from a saved ACP command can add a store.
 A matching account, installed program and existing folder do not prove that
@@ -236,8 +239,15 @@ readers keeps what an import needs whole (`scripts/agentsview/crude.patch`):
 no record, saved output or transcript is cut at a size, each message keeps
 the source records that it was read from, and an output that the agent saved
 apart from its session is read in place of the shortened text that its model
-got. A SQLite store is read from a private copy with its write-ahead log, so
-a running agent is not disturbed, and a source file is never written.
+got. A SQLite store is read through a private view in `~/.crude/store-views`
+(`storeView`): a copy of its write-ahead log beside a second name of the same
+database file, which the readers open read-only. Nothing copies a database of
+many gigabytes, a running agent is not disturbed, and a source file is never
+written. A database without a write-ahead log, on another disk or on Windows is
+copied whole, and a listing then waits 20 times as long as the copy took before
+the next one. A read checks that the database stayed the same, and starts again
+when the agent moved its log into it. A process has one view of a database at a
+time, since SQLite keeps one index of the log for a file.
 
 `agent/sessionimport` turns the readers' result into Crude's record:
 messages in order with their ids, times, models, providers and usage when
@@ -272,6 +282,8 @@ An unchanged digest reuses the saved chat even after a timestamp change.
 A new digest saves a separate chat unless the previous chat owns the link;
 then the save returns that owner. The earlier saved conversation stays intact.
 
+A click on a chat of another program saves it without an opening
+(`HistorySaveRequest.Newest`): it is read once, as it is now.
 The save result gives the existing or new Crude ID, not an active session.
 Normal session admission and authoritative hydration follow. The original
 input owner retains any early draft and its attachments until admission;

@@ -260,7 +260,9 @@ func (s *indexScan) add(r *indexRoot, e Entry) {
 }
 
 // Databases are a single source unit including their WAL. Never query a live
-// database or reuse parsed rows after either member of the pair changes.
+// database. When either member of the pair changes, list the sessions again and
+// read those whose own time changed: a listing holds no content, and an opening
+// always reads the store.
 func (s *indexScan) discover(r *indexRoot, files *[]indexFile) (*openStore, error) {
 	var modified time.Time
 	if r.spec.Store != "" {
@@ -269,8 +271,8 @@ func (s *indexScan) discover(r *indexRoot, files *[]indexFile) (*openStore, erro
 		if err != nil {
 			return nil, err
 		}
-		if stamp == s.previous.stamps[r.id] {
-			s.stamps[r.id] = stamp
+		if before := s.previous.stamps[r.id]; stamp == before || len(s.byStore[r.id]) > 0 && copiesRest(db) {
+			s.stamps[r.id] = before
 			for _, e := range s.byStore[r.id] {
 				*files = append(*files, indexFile{root: r, cached: e, modified: e.Modified})
 			}
@@ -281,12 +283,13 @@ func (s *indexScan) discover(r *indexRoot, files *[]indexFile) (*openStore, erro
 				modified = info.ModTime()
 			}
 		}
-		s.stamps[r.id] = stamp
 	}
 	store, err := openStoreAt(s.ctx, r.source, r.spec, r.path)
 	if err != nil {
-		delete(s.stamps, r.id)
 		return nil, err
+	}
+	if r.spec.Store != "" {
+		s.stamps[r.id] = store.view.stamp
 	}
 	for n := range store.refs {
 		ref := &store.refs[n]
@@ -301,6 +304,11 @@ func (s *indexScan) discover(r *indexRoot, files *[]indexFile) (*openStore, erro
 				e.Modified = info.ModTime()
 			}
 		}
+		if r.spec.Store != "" && ref.DiscoveryMTimeNS > 0 {
+			// The file has one time for all its sessions. The reader says when
+			// this one changed, or the project that it belongs to.
+			e.Modified = e.Updated
+		}
 		if e.Updated.IsZero() {
 			e.Updated = e.Modified
 		}
@@ -313,11 +321,12 @@ func (s *indexScan) discover(r *indexRoot, files *[]indexFile) (*openStore, erro
 // have no standalone header API; do not convert their tools, media or raw
 // records just to obtain a title.
 func (s *indexScan) storeHead(f indexFile, e *Entry) error {
-	if old := s.old[e.Locator]; f.root.spec.Store == "" && old != nil && old.Size == e.Size && old.Modified.Equal(e.Modified) && old.Updated.Equal(e.Updated) {
+	database := f.root.spec.Store != ""
+	if old := s.old[e.Locator]; old != nil && old.Size == e.Size && old.Modified.Equal(e.Modified) && (database && f.ref.DiscoveryMTimeNS > 0 || !database && old.Updated.Equal(e.Updated)) {
 		*e = *old
 		return nil
 	}
-	out, err := f.store.provider.Parse(s.ctx, parser.ParseRequest{Source: *f.ref, ForceParse: true})
+	out, err := f.store.parse(s.ctx, *f.ref)
 	if err != nil {
 		return err
 	}
@@ -332,6 +341,9 @@ func (s *indexScan) storeHead(f indexFile, e *Entry) error {
 	e.ID = sourceSessionID(f.root.spec.Reader, ps)
 	e.Workspace = firstNonEmpty(ps.Cwd, ps.StartCwd)
 	e.Title = shortTitle(ps.SessionName)
+	if database && !ps.EndedAt.IsZero() {
+		e.Updated = ps.EndedAt // all chats of a project had the time of the project
+	}
 	// OpenCode names a parent only for a subagent.
 	if ps.RelationshipType == parser.RelSubagent || f.root.spec.Reader == "opencode" {
 		e.Parent = stripReaderPrefix(f.root.spec.Reader, ps.ParentSessionID)

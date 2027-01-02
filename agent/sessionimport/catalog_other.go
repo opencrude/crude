@@ -137,17 +137,48 @@ func (c *Catalog) Read(ctx context.Context, entry Entry) (*Session, error) {
 		// A crafted locator cannot make Crude read another folder.
 		return nil, errors.New("the session is not in a folder of its source")
 	}
-	store, err := openStoreAt(ctx, source, *spec, root)
+	session, err := readStored(ctx, source, *spec, root, key)
+	if err == nil && session == nil {
+		err = errors.New("the session is no longer in " + source.Name + "'s files")
+	}
+	return session, err
+}
+
+// readStored reads the session with key from a store, or returns nil when the
+// store does not have it. The agent can write to its database meanwhile: then
+// the session is read again.
+func readStored(ctx context.Context, source Source, spec ReaderSpec, root, key string) (*Session, error) {
+	for attempt := 1; ; attempt++ {
+		session, err := readStoredOnce(ctx, source, spec, root, key)
+		if attempt == viewAttempts || !errors.Is(err, errStoreChanging) {
+			return session, err
+		}
+	}
+}
+
+func readStoredOnce(ctx context.Context, source Source, spec ReaderSpec, root, key string) (*Session, error) {
+	store, err := openStoreReader(ctx, source, spec, root)
 	if err != nil {
 		return nil, err
 	}
 	defer store.release()
-	for _, ref := range store.refs {
-		if ref.Key == key {
+	if spec.Store != "" {
+		// A listing of a large database takes longer than reading one session.
+		path := store.view.dir + strings.TrimPrefix(key, root)
+		ref, found, err := store.provider.FindSource(ctx, parser.FindSourceRequest{StoredFilePath: path, FingerprintKey: path})
+		if err == nil && found && store.key(ref) == key {
 			return store.read(ctx, ref)
 		}
 	}
-	return nil, errors.New("the session is no longer in " + source.Name + "'s files")
+	if err := store.list(ctx); err != nil {
+		return nil, err
+	}
+	for _, ref := range store.refs {
+		if store.key(ref) == key {
+			return store.read(ctx, ref)
+		}
+	}
+	return nil, nil
 }
 
 // openStore is a root of a store, opened for one listing or read.
@@ -155,34 +186,63 @@ type openStore struct {
 	source   Source
 	spec     ReaderSpec
 	root     string
+	view     *storeView // what the reader reads
 	provider parser.Provider
 	refs     []parser.SourceRef
-	release  func()
 }
 
+func (s *openStore) release() { s.view.release() }
+
+// openStoreAt opens a root and lists its sessions.
 func openStoreAt(ctx context.Context, source Source, spec ReaderSpec, root string) (*openStore, error) {
-	path, release, err := readRoot(ctx, spec, root)
+	store, err := openStoreReader(ctx, source, spec, root)
 	if err != nil {
 		return nil, err
 	}
-	// A private copy of a database is not marked as a stable snapshot: the
-	// reader must still replay the copied write-ahead log.
-	provider, ok := parser.NewProvider(parser.AgentType(spec.Reader), parser.ProviderConfig{Roots: []string{path}})
+	if err := store.list(ctx); err != nil {
+		store.release()
+		return nil, err
+	}
+	return store, nil
+}
+
+func openStoreReader(ctx context.Context, source Source, spec ReaderSpec, root string) (*openStore, error) {
+	view, err := viewStore(ctx, spec, root)
+	if err != nil {
+		return nil, err
+	}
+	// A view of a database is not marked as a stable snapshot: the reader
+	// must still replay the copied write-ahead log.
+	provider, ok := parser.NewProvider(parser.AgentType(spec.Reader), parser.ProviderConfig{Roots: []string{view.dir}})
 	if !ok {
-		release()
+		view.release()
 		return nil, fmt.Errorf("no reader named %q", spec.Reader)
 	}
-	refs, err := provider.Discover(ctx)
-	if err != nil {
-		release()
-		return nil, err
+	return &openStore{source: source, spec: spec, root: root, view: view, provider: provider}, nil
+}
+
+func (s *openStore) list(ctx context.Context) error {
+	refs, err := s.provider.Discover(ctx)
+	if changing := s.view.steady(); changing != nil {
+		return changing
 	}
-	return &openStore{source: source, spec: spec, root: root, provider: provider, refs: refs, release: release}, nil
+	s.refs = refs
+	return err
+}
+
+// key names a session in the agent's own folder. The reader names it in the
+// private view, which has another folder each time: the saved list could not
+// open a chat after a restart.
+func (s *openStore) key(ref parser.SourceRef) string {
+	if rest, ok := strings.CutPrefix(ref.Key, s.view.dir); ok {
+		return s.root + rest
+	}
+	return ref.Key
 }
 
 // entry is the listing entry of a session, before its title is read.
 func (s *openStore) entry(ref parser.SourceRef) Entry {
-	entry := Entry{Source: s.source.ID, Locator: s.spec.Reader + "\n" + s.root + "\n" + ref.Key}
+	entry := Entry{Source: s.source.ID, Locator: s.spec.Reader + "\n" + s.root + "\n" + s.key(ref)}
 	path, _, virtual := strings.Cut(ref.DisplayPath, "#")
 	if ref.DiscoveryMTimeNS > 0 {
 		entry.Updated = time.Unix(0, ref.DiscoveryMTimeNS)
@@ -199,7 +259,7 @@ func (s *openStore) entry(ref parser.SourceRef) Entry {
 }
 
 // displayPath is where a session is, as the person knows it: in the agent's
-// own store, not in Crude's private copy.
+// own store, not in Crude's private view.
 func (s *openStore) displayPath(ref parser.SourceRef) string {
 	if s.spec.Store != "" {
 		return filepath.Join(s.root, s.spec.Store)
@@ -217,7 +277,7 @@ func (s *openStore) head(ctx context.Context, entry *Entry) error {
 	}
 	_, _, refKey, _ := splitLocator(entry.Locator)
 	for _, ref := range s.refs {
-		if ref.Key != refKey {
+		if s.key(ref) != refKey {
 			continue
 		}
 		session, err := s.read(ctx, ref)
@@ -235,8 +295,16 @@ func (s *openStore) head(ctx context.Context, entry *Entry) error {
 // errNoMessages reports a session file that holds no conversation yet.
 var errNoMessages = errors.New("the session has no messages")
 
-func (s *openStore) read(ctx context.Context, ref parser.SourceRef) (*Session, error) {
+func (s *openStore) parse(ctx context.Context, ref parser.SourceRef) (parser.ParseOutcome, error) {
 	out, err := s.provider.Parse(ctx, parser.ParseRequest{Source: ref, ForceParse: true})
+	if changing := s.view.steady(); changing != nil {
+		return parser.ParseOutcome{}, changing
+	}
+	return out, err
+}
+
+func (s *openStore) read(ctx context.Context, ref parser.SourceRef) (*Session, error) {
+	out, err := s.parse(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -254,7 +322,7 @@ func (s *openStore) read(ctx context.Context, ref parser.SourceRef) (*Session, e
 		session.Incomplete = append(session.Incomplete, sourceErr.Err.Error())
 	}
 	if s.spec.Store != "" {
-		// The session was read from a private copy; name the agent's own
+		// The session was read from a private view; name the agent's own
 		// store.
 		session.Files = []string{filepath.Join(s.root, s.spec.Store)}
 	}

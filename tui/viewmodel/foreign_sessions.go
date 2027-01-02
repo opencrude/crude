@@ -415,12 +415,9 @@ func pickUpSession(ctx context.Context, owner shellport.Workspace, entry session
 		return "", usertext.InputError("This window cannot read the sessions of other agents.")
 	}
 	for attempt := 0; ; attempt++ {
-		opened, err := port.HistoryLatest(ctx, entry)
+		saved, err := port.HistorySave(ctx, workspace.HistorySaveRequest{Entry: entry, Newest: true})
 		if err == nil {
-			var saved workspace.HistorySaved
-			if saved, err = port.HistorySave(ctx, workspace.HistorySaveRequest{Entry: opened.Entry, Version: opened.Version}); err == nil {
-				return saved.SessionID, nil
-			}
+			return saved.SessionID, nil
 		}
 		if attempt == 2 || !sourceChanged(err) {
 			return "", err

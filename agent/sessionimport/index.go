@@ -93,7 +93,7 @@ type refreshRun struct {
 func NewIndex(dir string) *Index {
 	i := &Index{}
 	if dir != "" {
-		i.file = filepath.Join(dir, "history-index-v2.msgp")
+		i.file = filepath.Join(dir, "history-index-v3.msgp")
 	}
 	return i
 }

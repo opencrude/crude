@@ -969,14 +969,15 @@ func (z *HistoryOpening) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *HistorySaveRequest) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 2
-	o = append(o, 0x92)
+	// array header, size 3
+	o = append(o, 0x93)
 	o, err = z.Entry.MarshalMsg(o)
 	if err != nil {
 		err = msgp.WrapError(err, "Entry")
 		return
 	}
 	o = msgp.AppendString(o, z.Version)
+	o = msgp.AppendBool(o, z.Newest)
 	return
 }
 
@@ -992,8 +993,8 @@ func (z *HistorySaveRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 2 {
-		err = msgp.ArrayError{Wanted: 2, Got: zb0001}
+	if zb0001 != 3 {
+		err = msgp.ArrayError{Wanted: 3, Got: zb0001}
 		return
 	}
 	bts, err = z.Entry.UnmarshalMsg(bts)
@@ -1006,13 +1007,18 @@ func (z *HistorySaveRequest) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Version")
 		return
 	}
+	z.Newest, bts, err = msgp.ReadBoolBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Newest")
+		return
+	}
 	o = bts
 	return
 }
 
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z *HistorySaveRequest) Msgsize() (s int) {
-	s = 1 + z.Entry.Msgsize() + msgp.StringPrefixSize + len(z.Version)
+	s = 1 + z.Entry.Msgsize() + msgp.StringPrefixSize + len(z.Version) + msgp.BoolSize
 	return
 }
 

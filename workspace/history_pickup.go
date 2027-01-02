@@ -20,10 +20,12 @@ type HistoryOpening struct {
 	Partial  bool
 }
 
-// HistorySaveRequest names the source version which the person opened.
+// HistorySaveRequest names the source version which the person opened. Newest
+// saves the session as it is now, when nobody opened it before.
 type HistorySaveRequest struct {
 	Entry   sessionimport.Entry
 	Version string
+	Newest  bool
 }
 
 // HistorySaved identifies the complete saved session. Only normal session
@@ -62,7 +64,7 @@ func (w *Workspace) PrepareHistorySave(in HistorySaveRequest) (func(context.Cont
 	if w.historyIndex == nil {
 		return nil, errHistoryUnavailable
 	}
-	if in.Version == "" || in.Entry.Store == "" {
+	if in.Version == "" && !in.Newest || in.Entry.Store == "" {
 		return nil, sessionimport.ErrSourceChanged
 	}
 	op, err := w.prepareSessionLifecycle("", w.sessionCfg, w.homeDir, false)
@@ -72,7 +74,13 @@ func (w *Workspace) PrepareHistorySave(in HistorySaveRequest) (func(context.Cont
 	discovery := w.HistoryDiscovery()
 	return func(ctx context.Context) (HistorySaved, error) {
 		c := discovery.catalog(false)
-		record, err := discovery.index.Complete(ctx, c, in.Entry, in.Version)
+		var record *sessionimport.Session
+		var err error
+		if in.Newest {
+			record, err = discovery.index.Newest(ctx, c, in.Entry)
+		} else {
+			record, err = discovery.index.Complete(ctx, c, in.Entry, in.Version)
+		}
 		if err != nil {
 			return HistorySaved{}, err
 		}

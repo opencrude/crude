@@ -116,7 +116,7 @@ func (m *App) sessionCommand(msg remoteSessionReadyMsg) tea.Cmd {
 	if !msg.errand {
 		m.sessions.noteSessionRequested()
 		if log := msg.owner.Logger(); log != nil {
-			log.Info("SESSION", "open_requested", "sequence", msg.sequence, "new", msg.sessionID == "")
+			log.Info("SESSION", "open_requested", "sequence", msg.sequence, "new", msg.sessionID == "" && msg.foreign == nil)
 		}
 	}
 	return m.clientIOCommand(context.Background(), func(ctx context.Context) tea.Msg {
@@ -125,6 +125,9 @@ func (m *App) sessionCommand(msg remoteSessionReadyMsg) tea.Cmd {
 			var err error
 			if id, err = pickUpSession(ctx, msg.owner, *msg.foreign); err != nil {
 				msg.result = &workspace.NewSessionResult{Error: err.Error(), Reason: usertext.Reason(err)}
+				if sourceChanged(err) {
+					msg.result.Reason = historySourceName(msg.foreign.Source) + " is writing to this chat. Wait until it stops, then open the chat again."
+				}
 				return msg
 			}
 			msg.sessionID = id
@@ -379,7 +382,7 @@ func (m *App) applyRemoteSession(msg remoteSessionReadyMsg) tea.Cmd {
 			return nil
 		}
 		issue, evidence := statuscenter.OperationIssue{Title: "Session could not be opened"}, ""
-		if msg.sessionID == "" {
+		if msg.sessionID == "" && msg.foreign == nil {
 			issue.Title = "Session could not be created"
 		}
 		if msg.result != nil {
@@ -683,6 +686,7 @@ func (m *App) applyRemoteWorkspace(msg remoteWorkspaceReadyMsg) tea.Cmd {
 	old := m.ws.(shellport.Connection)
 	m.resetDesktopNotices()
 	m.ws = msg.next
+	m.syncPromptRecall()
 	m.resetWorkspaceErrand()
 	if m.remotes != nil && backendID != "" {
 		m.remotes.current = backendID

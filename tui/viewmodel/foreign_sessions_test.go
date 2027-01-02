@@ -102,6 +102,22 @@ func TestAnotherAgentsSessionOpensAsAChat(t *testing.T) {
 	}
 }
 
+// A chat that cannot open says so, and what to do. The window said that Crude
+// could not create a session and named an internal code.
+func TestAForeignChatThatDoesNotOpenSaysWhy(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	shell := newRemoteJourneyShell(t, remoteJourneyRuntime(t, "http://127.0.0.1:1"), t.TempDir())
+	app := shell.app
+	_, resize := app.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	runAppCommand(t, app, resize)
+	runAppCommand(t, app, app.openForeignSession(sessionimport.Entry{Source: "opencode", Store: "gone", Locator: "gone", ID: "gone", Title: "Gone"}))
+	remoteJourneyUntil(t, []remoteJourneyShell{shell}, func() bool { return app.overlayHost.IsOpen(ui.OverlayOperationIssue) })
+	painted := paintedOperationIssue(t, app)
+	if !strings.Contains(painted, "Session could not be opened") || !strings.Contains(painted, "OpenCode is writing to this chat.") || strings.Contains(painted, "history_source") {
+		t.Fatalf("the dialog says:\n%s", painted)
+	}
+}
+
 // The earlier agents of Crude and of other programs are one list, the one used
 // last first.
 func TestEarlierAgentsAreOneListByTime(t *testing.T) {
