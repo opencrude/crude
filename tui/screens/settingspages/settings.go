@@ -2660,7 +2660,7 @@ func (m *Model) SectionResetModel(application, effective setting.App, overrides 
 // SavedModel continues on the persisted settings after a successful Save:
 // every edit is now the baseline, and the page and search are kept.
 func (m *Model) SavedModel(application, effective setting.App, overrides setting.WorkspaceOverrides) *Model {
-	return m.rebased(application, effective, overrides, func(setting.Edit) bool { return false }, nil)
+	return m.rebased(application, effective, overrides, nil, nil)
 }
 
 // AccountRemovedModel continues on the committed settings after an account
@@ -2679,27 +2679,37 @@ func (m *Model) AccountRemovedModel(application, effective setting.App, override
 }
 
 // rebased builds a model on committed layers, re-applying the unsaved edits
-// keep selects. The draft base is the layer the scope edits: effective
-// settings for a workspace, application settings otherwise. prepare, when
-// set, adjusts the draft after the edits.
+// keep selects, or none when it is nil. The draft base is the layer the scope
+// edits: effective settings for a workspace, application settings otherwise.
+// prepare, when set, adjusts the draft after the edits.
 func (m *Model) rebased(application, effective setting.App, overrides setting.WorkspaceOverrides, keep func(setting.Edit) bool, prepare func(*setting.App)) *Model {
-	pending := slices.DeleteFunc(m.Edits(), func(e setting.Edit) bool { return !keep(e) })
+	// Every open page comes here when any setting changes, mostly with nothing
+	// to keep. Finding the edits and a second form cost most of that.
+	var pending []setting.Edit
+	if keep == nil {
+		keep = func(setting.Edit) bool { return false }
+	} else {
+		pending = slices.DeleteFunc(m.Edits(), func(e setting.Edit) bool { return !keep(e) })
+	}
 	base := effective
 	if m.Scope() != setting.ScopeWorkspace {
 		base = application
 	}
 	baseline := NewScoped(m.th, base, m.presets, m.Scope(), application, overrides)
-	draft := setting.CloneApp(base)
-	_ = setting.ApplyEdits(&draft, pending)
-	if prepare != nil {
-		prepare(&draft)
+	next := baseline
+	if len(pending) > 0 || prepare != nil {
+		draft := setting.CloneApp(base)
+		_ = setting.ApplyEdits(&draft, pending)
+		if prepare != nil {
+			prepare(&draft)
+		}
+		// Edits patch persisted fields; the live inventory is observation metadata.
+		draft.Entry = base.Entry
+		draft.TerminalShells, draft.AgentShells = base.TerminalShells, base.AgentShells
+		next = NewScoped(m.th, draft, m.presets, m.Scope(), application, overrides)
+		next.collectedBase, next.layerBase, next.preferencesBase = baseline.collectedBase, baseline.layerBase, baseline.preferencesBase
+		next.lspLanguagesBase = baseline.lspLanguagesBase
 	}
-	// Edits patch persisted fields; the live inventory is observation metadata.
-	draft.Entry = base.Entry
-	draft.TerminalShells, draft.AgentShells = base.TerminalShells, base.AgentShells
-	next := NewScoped(m.th, draft, m.presets, m.Scope(), application, overrides)
-	next.collectedBase, next.layerBase, next.preferencesBase = baseline.collectedBase, baseline.layerBase, baseline.preferencesBase
-	next.lspLanguagesBase = baseline.lspLanguagesBase
 	m.retainInvalidWrapColumn(next, keep)
 	if slices.ContainsFunc(pending, func(e setting.Edit) bool { return e.Path[0] == "network" }) || m.proxyNeedsAddress() && keep(setting.Edit{Path: []string{"network"}}) {
 		next.proxy = m.proxy

@@ -2,11 +2,14 @@ package setting
 
 import (
 	"bytes"
+	"encoding"
 	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // SettingEdit sets one explicit value or removes it when After is nil.
@@ -31,6 +34,9 @@ func ValidateProjectToolDecisionEdits(edits []Edit) error {
 // SettingsEdits compares drafts of the same layer, never a child with its
 // parent. Unchanged inherited values therefore cannot become overrides.
 func Edits(before, after any) []Edit {
+	if reflect.DeepEqual(before, after) {
+		return nil // most pages have no draft
+	}
 	var edits []Edit
 	diffSettingsTree(nil, settingsTree(reflect.ValueOf(before)), settingsTree(reflect.ValueOf(after)), &edits)
 	return edits
@@ -53,7 +59,7 @@ func diffSettingsTree(path []string, before, after any, edits *[]Edit) {
 		for _, key := range keys {
 			av, aok := a[key]
 			bv, bok := b[key]
-			p := append(slices.Clone(path), key)
+			p := append(path, key) // an edit keeps its own copy
 			if !aok || !bok {
 				if bok {
 					if _, object := bv.(map[string]any); object {
@@ -61,7 +67,7 @@ func diffSettingsTree(path []string, before, after any, edits *[]Edit) {
 						continue
 					}
 				}
-				edit := Edit{Path: p}
+				edit := Edit{Path: slices.Clone(p)}
 				if bok {
 					edit.After, _ = json.Marshal(bv)
 				}
@@ -70,6 +76,9 @@ func diffSettingsTree(path []string, before, after any, edits *[]Edit) {
 				diffSettingsTree(p, av, bv, edits)
 			}
 		}
+		return
+	}
+	if reflect.DeepEqual(before, after) {
 		return
 	}
 	aJSON, _ := json.Marshal(before)
@@ -209,11 +218,37 @@ func settingsTree(v reflect.Value) any {
 		}
 		return out
 	default:
+		if value, ok := plainSetting(v); ok {
+			return value
+		}
 		raw, _ := json.Marshal(v.Interface())
 		var out any
 		_ = json.Unmarshal(raw, &out)
 		return out
 	}
+}
+
+// plainSetting is the JSON value of a plain string, switch or number without the
+// way through JSON text. The accounts and their models have thousands of them,
+// and every open settings page compares them when a setting changes.
+func plainSetting(v reflect.Value) (any, bool) {
+	t := v.Type()
+	if t.PkgPath() != "" && (t == reflect.TypeFor[json.Number]() || t.Implements(reflect.TypeFor[json.Marshaler]()) || t.Implements(reflect.TypeFor[encoding.TextMarshaler]())) {
+		return nil, false
+	}
+	switch v.Kind() {
+	case reflect.String:
+		return v.String(), utf8.ValidString(v.String())
+	case reflect.Bool:
+		return v.Bool(), true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return float64(v.Int()), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return float64(v.Uint()), true
+	case reflect.Float64:
+		return v.Float(), !math.IsNaN(v.Float()) && !math.IsInf(v.Float(), 0)
+	}
+	return nil, false
 }
 
 // DecodeStoredSettings reads current-schema leaves independently. Unknown and

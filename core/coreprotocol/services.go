@@ -63,6 +63,8 @@ func RemoteBound(method string) bool {
 		return true
 	case HistoryRefresh, StartupHistoryRefresh, HistoryLatest, HistorySave:
 		return true
+	case AccountModels, AccountPlanUsage, AccountPlanReset, AccountRedeemSignIn, AccountAgentSessions:
+		return true // the service of the account or the agent program answers
 	case AgentCompact, GitExplain, GitCommitMessage, VoiceAnswer, VoiceModels, GitFetch, GitPull, GitPush, GitLFS, GitFetchRemote, GitPullRemote, GitPushReviewed, GitPushTagReviewed, GitPreviewRemoteTagDelete, GitDeleteRemoteTag:
 		return true
 	}

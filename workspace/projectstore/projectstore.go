@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -207,26 +209,80 @@ func ListRecent() ([]Info, error) {
 // can reuse verified misses even if the previous caller cancelled mid-scan.
 var catalogScan = semaphore.NewWeighted(1)
 
-// missingFolders is protected by catalogScan and scoped to the last inventory
-// of absolute database paths. Never cache visible rows, counts or recency.
-var missingFolders map[string]missingFolder
+// missingFolders names the saved workspaces whose project folder is gone, by
+// workspace ID. catalogScan protects it. Never cache visible rows, counts or
+// recency. A file beside the workspaces keeps it for the next core: a computer
+// with thousands of them needed nine seconds to open every database again.
+var missingFolders missingCatalog
 
-type missingFolder struct {
-	project string
-	db      os.FileInfo
+type missingCatalog struct {
+	root    string // the folder of the workspaces that folders belongs to
+	folders map[string]missingFolder
 }
 
-func (m missingFolder) stillMissing(path string) bool {
-	if _, err := os.Stat(m.project); !os.IsNotExist(err) {
+type missingFolder struct {
+	Project string `json:"project"`
+	// Database is the revision of the database that named the project.
+	Database string `json:"database"`
+}
+
+// load reads the file of root once. It is a hint: without it, or when it cannot
+// be read, List opens the databases.
+func (c *missingCatalog) load(root string) {
+	if c.root == root {
+		return
+	}
+	*c = missingCatalog{root: root}
+	if data, err := os.ReadFile(missingCatalogPath(root)); err == nil && json.Unmarshal(data, &c.folders) != nil {
+		c.folders = nil
+	}
+}
+
+// keep replaces the folders, and the file when they changed.
+func (c *missingCatalog) keep(folders map[string]missingFolder) {
+	if maps.Equal(c.folders, folders) {
+		return
+	}
+	c.folders = folders
+	if data, err := json.Marshal(folders); err == nil {
+		_ = fileio.WriteAtomicChecked(missingCatalogPath(c.root), data, 0600, nil)
+	}
+}
+
+func missingCatalogPath(root string) string {
+	return filepath.Join(filepath.Dir(root), "missing-workspaces.json")
+}
+
+// stillMissing reports whether the workspace id at path is the one that the
+// record describes. The id is a digest of the project path, so a damaged or
+// foreign record cannot hide another project.
+func (m missingFolder) stillMissing(id, path string) bool {
+	if ID(m.Project) != id {
+		return false
+	}
+	if _, err := os.Stat(m.Project); !os.IsNotExist(err) {
 		return false
 	}
 	db, err := os.Stat(path)
-	if err != nil || !fileio.SameFileStamp(m.db, db) {
+	if err != nil || !fileio.FileVersionMatches(path, db, m.Database) {
 		return false
 	}
 	// Committed changes can be in the WAL without touching the main file.
 	wal, err := os.Stat(path + "-wal")
 	return os.IsNotExist(err) || err == nil && wal.Size() == 0
+}
+
+// databaseRevision identifies the database at path for a later scan.
+func databaseRevision(path string) (os.FileInfo, string) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, ""
+	}
+	revision, err := fileio.FileChangeVersion(path, info)
+	if err != nil {
+		return nil, ""
+	}
+	return info, revision
 }
 
 // List is the cancelable catalog read shared by shell
@@ -240,35 +296,35 @@ func List(ctx context.Context) ([]Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) == 0 {
-		missingFolders = nil
-		return nil, nil
-	}
 	root, err := Root()
 	if err != nil {
 		return nil, err
 	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	missingFolders.load(root)
 	// Recheck the actual project path on every refresh. A restored folder
 	// goes through the normal SQL reader immediately, as does a replaced DB.
-	next := make(map[string]missingFolder, min(len(ids), len(missingFolders)))
+	next := make(map[string]missingFolder, min(len(ids), len(missingFolders.folders)))
 	pending := ids[:0]
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
 		path := filepath.Join(root, id, "workspace.db")
-		if hint, ok := missingFolders[path]; ok && hint.stillMissing(path) {
-			next[path] = hint
+		if hint, ok := missingFolders.folders[id]; ok && hint.stillMissing(id, path) {
+			next[id] = hint
 			continue
 		}
 		pending = append(pending, id)
 	}
-	missingFolders = next
 	ids = pending
+	defer func() { missingFolders.keep(next) }() // also what a canceled scan found
 	type workspaceResult struct {
 		id   string
 		info *Info
-		db   os.FileInfo
+		db   string // the revision that info came from, or empty
 	}
 	jobs := make(chan string)
 	results := make(chan workspaceResult, len(ids))
@@ -286,10 +342,13 @@ func List(ctx context.Context) ([]Info, error) {
 					return
 				}
 				dbPath := filepath.Join(root, id, "workspace.db")
-				before, _ := os.Stat(dbPath)
+				before, revision := databaseRevision(dbPath)
 				info := ReadInfo(ctx, dbPath, 150*time.Millisecond)
+				if info != nil && !fileio.FileVersionMatches(dbPath, before, revision) {
+					revision = ""
+				}
 				select {
-				case results <- workspaceResult{id: id, info: info, db: before}:
+				case results <- workspaceResult{id: id, info: info, db: revision}:
 				case <-ctx.Done():
 					return
 				}
@@ -326,8 +385,8 @@ func List(ctx context.Context) ([]Info, error) {
 		if statErr != nil || !stat.IsDir() {
 			// Recent workspaces are actionable resources, not tombstones. Keep
 			// their DBs on disk for recovery but omit paths that no longer exist.
-			if os.IsNotExist(statErr) && result.db != nil && ID(projectDir) == result.id {
-				missingFolders[filepath.Join(root, result.id, "workspace.db")] = missingFolder{projectDir, result.db}
+			if os.IsNotExist(statErr) && result.db != "" && ID(projectDir) == result.id {
+				next[result.id] = missingFolder{projectDir, result.db}
 			}
 			continue
 		}

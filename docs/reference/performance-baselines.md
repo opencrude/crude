@@ -528,6 +528,56 @@ per scan before. The first scan still took 6.7 s; three subsequent refreshes
 took 29–33 ms and returned both projects. These are catalog times, not
 shell startup or frame latency.
 
+Each new core repeated that first scan: on 2027-01-02 it took 8.7–9.3 s on the
+same profile. The missing folders are now also in `missing-workspaces.json`
+beside the workspaces. A later core listed the same 4,478 databases in 42–84 ms
+on a busy machine. `BenchmarkCatalogMissingFolders/started`, a core that has just
+started, takes 0.9–1.4 ms for the 128 databases, and `/running` 0.7–1.3 ms.
+A record hides a workspace only while its ID is the digest of the missing path
+and the revision of its database is the recorded one (`FileChangeVersion`).
+Without the file, or when it is damaged, the databases are opened.
+
+### Chats list and open settings pages (2027-01-02)
+
+The Chats list reads its saved rows again each minute, for the words that say how
+long ago. Each row of another program parsed the list of programs twice from its
+JSON, so every full minute had a frame of 34–48 ms. The list is now read once
+for a process (`sessionimport.Sources`).
+
+Every open settings page compared its draft with the saved settings and built its
+form two times when any setting changed, 50–72 ms on the UI thread for two or
+three pages. A page without a draft now builds one form and compares nothing:
+`BenchmarkRefreshCleanPreferences` went from 26–32 ms and 142,000 allocations
+to 6.1–6.7 ms and 39,800 (i7-10750H). `BenchmarkEditsManyAccounts` went from
+2.2–2.4 ms to 0.84–0.87 ms.
+
+### Allocations of chat and editor frames (2027-01-02)
+
+`startSyntax` moved 384 B to the heap in every editor frame, for a worker that it
+seldom starts. It now does so only for the worker: `BenchmarkWrappedEditorWorkload`
+went from 5,030 B and 25 allocations to 38 B and 12. In the chat, `PlainText` sizes
+its text once and a rebuilt list points at its old rows: `BenchmarkBriefCall/full`
+went from 361 to 249 allocations and `BenchmarkBriefSwitch` from 76,900 to 62,100.
+`BenchmarkBriefCall/compact` has 82, with the row that names the running call; it had
+73 when that call was only in the status line.
+
+Three ceilings were already passed before this change and still are:
+`BenchmarkDenseCommandSettlementPresentedFrame` has 121 allocations (72; it had
+167), and `BenchmarkIdlePresentedFrame` and `BenchmarkAnimatedPresentedFrame` have
+7.5 and 7.9 KB (6.8 KB) from many small owners in the shell frame.
+
+### Chats of other programs in a large database (2027-01-02)
+
+The reader copied the whole database of OpenCode or Cursor before each first read
+after a change. With a database of 7.4 GB and a log of 135 MB, opening one chat
+took 16-21 s and left the copy in the temporary folder. The view now shares the
+file and copies only the log (`storeView`), and one chat is found without a listing
+of all. In a fresh process, 60 chats of that database opened in 0.11 s on average
+and 1.9 s at worst, and 60 of a Cursor database of 3.5 GB in 0.01 s. The first
+listing of 1,158 sessions takes 24-37 s once; a later start takes 12 ms.
+`TestARefreshReadsOnlyTheChatsThatChanged` guards that a change of one chat does
+not read the others, and `TestADatabaseWithALogIsSharedNotCopied` the copy.
+
 ### Windows Escape and grouped Changes (2026-12-12)
 
 Three 32-press runs of `BenchmarkConsoleEscape` on Windows (i7-9850H)

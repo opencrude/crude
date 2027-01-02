@@ -11,6 +11,7 @@ import (
 	"github.com/alecthomas/chroma/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 
+	"crude/insight/catalog"
 	"crude/insight/syntax"
 	"crude/internal/logger"
 	"crude/tui/rendering"
@@ -259,6 +260,12 @@ func (e *Editor) startSyntax() {
 	if e.linkedSyntaxPending() {
 		return // a linked view is already parsing this revision; it shares the result
 	}
+	e.runSyntax(language, native, parts)
+}
+
+// runSyntax parses the buffer on a worker. It is apart from startSyntax, which
+// every frame calls: what the worker keeps is allocated only here.
+func (e *Editor) runSyntax(language syntaxdata.LanguageID, native bool, parts catalog.Language) {
 	snapshot := e.buf.snapshotText()
 	lexer := e.chromaLexer
 	ctx, cancel := context.WithCancel(context.Background())
