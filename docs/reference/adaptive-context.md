@@ -495,7 +495,9 @@ Responses delta uploads and inline-image replay recovery are specified in
   remain separate from the economic rule. Connection and tool-list changes
   use their own request or attempt boundaries. A child follows its launch role's passive settings, including named profile
   overrides. This does not change its tool permissions or file ownership.
-- **Preparation leads for the portable path.** Background preparation starts halfway to the trigger
+- **Preparation leads for the portable path.** **Prepare early** in Settings →
+  Compaction turns it off (`Agent.NoPreparation`): the checkpoint is then written
+  when it is due, with the same result. Background preparation starts halfway to the trigger
   (a quarter of the excess once three quarters of the quality floor is
   reached, halfway in tokens for capacity and explicit percentages) and runs while the agent keeps working, at most one job per
   agent. A ready checkpoint is adopted when the trigger fires; in adaptive
@@ -570,18 +572,23 @@ the growth sample. The correction alone must not lower a 90% boundary to 75%.
 
 ## Native compaction on custom connections
 
-The account selects **how** to compact. The agent's fullness setting still decides **when**.
+**Settings → Compaction** selects **how** to compact (`setting.Compaction.Writer`), and an
+account can choose for itself (`CompactionMethod`: the account's choice, else the
+saved one). The fullness setting decides **when**: the agent's own, else the one in
+Compaction (`compactionChoice`).
 No capability check runs on startup, Settings entry, model selection or passive resume.
 Auto waits for an actual compaction boundary before spending on either model when
 its wire has a native candidate. Native work uses the serving connection, not the
 extractor's credentials. Errand only keeps the portable path, including background
-preparation. Provider only never charges an Errand fallback.
+preparation. Provider only never charges an Errand fallback; on a wire without a
+native operation the serving model writes the checkpoint.
 
-**Who writes the checkpoint.** The user's `/compact` is Errand's, in every
-agent state and with every Compaction setting. Errand writes it from the
+**Who writes the checkpoint.** By default, the user's `/compact` is Errand's, in every
+agent state and with every writer. Errand writes it from the
 complete context; the serving model is not probed and does not receive the
 history. Only when Errand cannot run with its settings does the automatic rule
-below choose the writer, and Notices say why.
+below choose the writer, and Notices say why. When the user turns off **Errand
+writes /compact** (`Compaction.Manual`), the automatic rule chooses for `/compact` too.
 
 **Media follows the writer.** A portable checkpoint uses its writer's
 configured input types, not the main agent's. Apply these limits before
@@ -799,7 +806,8 @@ particular request paths; they are not a total billing guarantee.
   for it, Stop cancels it, and the transcript shows an automatic row "after the
   work finished". Stopped, failed or parked runs, other roots and children never
   do this. A loop whose context is under 8,192 estimated tokens is already
-  about checkpoint size and is left alone. A human `/compact` already registered
+  about checkpoint size and is left alone. **Compact Errand after its work** turns
+  this off. A human `/compact` already registered
   makes it unnecessary. The replaced context records reason `loop_end_compaction`.
 
 - For portable compaction, the selected writer extracts four sections (intent,
@@ -853,7 +861,7 @@ particular request paths; they are not a total billing guarantee.
   live and after the session reopens. Stage, retry, token counts and failures
   use the same [chat activity](chat-activity.md) presentation. Turn cleanup
   never consumes the durable operation row.
-- Manual compaction is written by Errand (see
+- Errand writes manual checkpoints by default (see
   [who writes the checkpoint](#native-compaction-on-custom-connections)). It is a separate exact-ID operation that owns the turn gate
   exclusively, never permission to reactivate old output. A human `/compact` is
   never refused for apparent busyness: during a running turn it is taken at the
@@ -1000,7 +1008,8 @@ read-back. Agents then reported that the handoff was not detailed enough,
 re-ran `git status` and tests, re-read files, and took an earlier model's name
 for an agent's. Two owner facts close that gap for every writer and route:
 
-- **Work record.** `finishCheckpoint` builds one context-only `<work_record>`
+- **Work record.** Unless the user turns off **Add a work record**
+  (`Agent.NoWorkRecord`), `finishCheckpoint` builds one context-only `<work_record>`
   message, after the checkpoint and answered history, from the exact source
   (`agent/turnloop/work_record.go`): replies by model in order, the
   capabilities it activated (connected servers keep their tools; a skill's

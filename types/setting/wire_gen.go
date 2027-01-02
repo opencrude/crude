@@ -439,8 +439,8 @@ func (z *AgentProfile) Msgsize() (s int) {
 // MarshalMsg implements msgp.Marshaler
 func (z *Agents) MarshalMsg(b []byte) (o []byte, err error) {
 	o = msgp.Require(b, z.Msgsize())
-	// array header, size 11
-	o = append(o, 0x9b)
+	// array header, size 12
+	o = append(o, 0x9c)
 	o = msgp.AppendBool(o, z.Enabled)
 	o = msgp.AppendString(o, z.ActiveProfile)
 	o = msgp.AppendInt(o, z.MaxConcurrent)
@@ -488,6 +488,11 @@ func (z *Agents) MarshalMsg(b []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Suggestions")
 		return
 	}
+	o, err = z.Compaction.MarshalMsg(o)
+	if err != nil {
+		err = msgp.WrapError(err, "Compaction")
+		return
+	}
 	return
 }
 
@@ -503,8 +508,8 @@ func (z *Agents) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.ErrShortBytes
 		return
 	}
-	if zb0001 != 11 {
-		err = msgp.ArrayError{Wanted: 11, Got: zb0001}
+	if zb0001 != 12 {
+		err = msgp.ArrayError{Wanted: 12, Got: zb0001}
 		return
 	}
 	z.Enabled, bts, err = msgp.ReadBoolBytes(bts)
@@ -648,6 +653,11 @@ func (z *Agents) UnmarshalMsg(bts []byte) (o []byte, err error) {
 		err = msgp.WrapError(err, "Suggestions")
 		return
 	}
+	bts, err = z.Compaction.UnmarshalMsg(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Compaction")
+		return
+	}
 	o = bts
 	return
 }
@@ -679,7 +689,7 @@ func (z *Agents) Msgsize() (s int) {
 	} else {
 		s += msgp.BoolSize
 	}
-	s += z.Suggestions.Msgsize()
+	s += z.Suggestions.Msgsize() + z.Compaction.Msgsize()
 	return
 }
 
@@ -1681,6 +1691,123 @@ func (z *CommandSeverityRule) UnmarshalMsg(bts []byte) (o []byte, err error) {
 // Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
 func (z CommandSeverityRule) Msgsize() (s int) {
 	s = 1 + msgp.StringPrefixSize + len(z.Pattern) + msgp.StringPrefixSize + len(z.Risk)
+	return
+}
+
+// MarshalMsg implements msgp.Marshaler
+func (z *Compaction) MarshalMsg(b []byte) (o []byte, err error) {
+	o = msgp.Require(b, z.Msgsize())
+	// array header, size 7
+	o = append(o, 0x97)
+	o = msgp.AppendString(o, z.Writer)
+	o = msgp.AppendString(o, z.Manual)
+	if z.Percent == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendInt(o, *z.Percent)
+	}
+	if z.KeepTokens == nil {
+		o = msgp.AppendNil(o)
+	} else {
+		o = msgp.AppendInt(o, *z.KeepTokens)
+	}
+	o = msgp.AppendString(o, z.Prepare)
+	o = msgp.AppendString(o, z.ErrandAfterWork)
+	o = msgp.AppendString(o, z.WorkRecord)
+	return
+}
+
+// UnmarshalMsg implements msgp.Unmarshaler
+func (z *Compaction) UnmarshalMsg(bts []byte) (o []byte, err error) {
+	var zb0001 uint32
+	zb0001, bts, err = msgp.ReadArrayHeaderBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err)
+		return
+	}
+	if uint64(zb0001)*1 > uint64(len(bts)) {
+		err = msgp.ErrShortBytes
+		return
+	}
+	if zb0001 != 7 {
+		err = msgp.ArrayError{Wanted: 7, Got: zb0001}
+		return
+	}
+	z.Writer, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Writer")
+		return
+	}
+	z.Manual, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Manual")
+		return
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.Percent = nil
+	} else {
+		if z.Percent == nil {
+			z.Percent = new(int)
+		}
+		*z.Percent, bts, err = msgp.ReadIntBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "Percent")
+			return
+		}
+	}
+	if msgp.IsNil(bts) {
+		bts, err = msgp.ReadNilBytes(bts)
+		if err != nil {
+			return
+		}
+		z.KeepTokens = nil
+	} else {
+		if z.KeepTokens == nil {
+			z.KeepTokens = new(int)
+		}
+		*z.KeepTokens, bts, err = msgp.ReadIntBytes(bts)
+		if err != nil {
+			err = msgp.WrapError(err, "KeepTokens")
+			return
+		}
+	}
+	z.Prepare, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "Prepare")
+		return
+	}
+	z.ErrandAfterWork, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "ErrandAfterWork")
+		return
+	}
+	z.WorkRecord, bts, err = msgp.ReadStringBytes(bts)
+	if err != nil {
+		err = msgp.WrapError(err, "WorkRecord")
+		return
+	}
+	o = bts
+	return
+}
+
+// Msgsize returns an upper bound estimate of the number of bytes occupied by the serialized message
+func (z *Compaction) Msgsize() (s int) {
+	s = 1 + msgp.StringPrefixSize + len(z.Writer) + msgp.StringPrefixSize + len(z.Manual)
+	if z.Percent == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.IntSize
+	}
+	if z.KeepTokens == nil {
+		s += msgp.NilSize
+	} else {
+		s += msgp.IntSize
+	}
+	s += msgp.StringPrefixSize + len(z.Prepare) + msgp.StringPrefixSize + len(z.ErrandAfterWork) + msgp.StringPrefixSize + len(z.WorkRecord)
 	return
 }
 

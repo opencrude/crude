@@ -50,7 +50,6 @@ func TestAgentsListNamesTheAccountEachAgentRunsOn(t *testing.T) {
 		"Main Agent | Example account | example-main-model",
 		"Researcher | Example account | example-main-model · Main Agent",
 		"Crafter · Off | Other account | example-crafter-model",
-		"Errand | Example account | example-errand-model",
 		"red · Crafter | Other account | example-crafter-model · Crafter",
 		"gone · Researcher | Removed account | kept-model",
 	} {
@@ -58,7 +57,7 @@ func TestAgentsListNamesTheAccountEachAgentRunsOn(t *testing.T) {
 			t.Fatalf("missing row %q:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "Built-in") || strings.Contains(got, "d1d2d3d4") {
+	if strings.Contains(got, "Built-in") || strings.Contains(got, "Errand") || strings.Contains(got, "d1d2d3d4") {
 		t.Fatalf("the list shows filler or an account ID:\n%s", got)
 	}
 	painted := bufferPlain(paintAccountSurface(t, s, 140, 30))

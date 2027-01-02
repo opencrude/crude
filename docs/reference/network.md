@@ -5,7 +5,7 @@
 ## Product surface and authority
 
 Application Settings has one **Network** group, ordered last in the rail after
-the AI, Security, and IDE groups:
+the AI and IDE groups:
 
 | Page | Controls |
 |---|---|

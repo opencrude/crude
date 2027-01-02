@@ -10,44 +10,46 @@ import (
 )
 
 // pageOwnership is the set of stored settings paths a page edits. Several
-// pages share a stored section (Memory and the Memory Agent, Security and
-// the Auto Review Agent, Code Intelligence and Language Servers), so a reset
+// pages share a stored section (Command Safety and Auto Review, Agents and
+// Errand, Code Intelligence and Language Servers), so a reset
 // removes exactly the page's own paths and nothing a neighbor owns.
 type pageOwnership struct {
 	include [][]string
 	exclude [][]string
 }
 
-// autoReviewIdentity are the Auto Review Agent fields edited on Agents; the
-// rest of safety.auto_permission is the Auto Review Policy page.
-// memoryAgentRecall are the memory settings that the Memory Agent page owns.
-var memoryAgentRecall = [][]string{
-	{"memory", "recall_during_work"}, {"memory", "recall_every_rounds"}, {"memory", "recall_account_id"},
-	{"memory", "recall_model"}, {"memory", "recall_model_type"},
-}
-
-var autoReviewIdentity = [][]string{
-	{"safety", "auto_permission", "enabled"}, {"safety", "auto_permission", "account_id"},
-	{"safety", "auto_permission", "model"}, {"safety", "auto_permission", "provider"},
-	{"safety", "auto_permission", "instructions"}, {"safety", "auto_permission", "service_tier"},
-	{"safety", "auto_permission", "model_type"},
-}
-
 // pageOwnershipFor reports the paths a preference page owns. Collections
 // (Accounts, Skills, MCP, Sources, Language Servers) and Network have no page
 // reset: their items are reset or removed individually.
 func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
+	if role, ok := pinnedRole(category); ok {
+		include := [][]string{role.path()}
+		switch role.index {
+		case catMemory:
+			include = [][]string{{"memory"}} // includes the Memory Agent
+		case catErrand:
+			include = append(include, errandWork...)
+			if scope == setting.ScopeWorkspace {
+				include = append(include, []string{"prediction"})
+			} else {
+				include = append(include, []string{"agents", "suggestions"})
+			}
+		}
+		return pageOwnership{include: include}, true
+	}
 	switch category {
 	case catAppearance:
 		return pageOwnership{include: append([][]string{{"theme"}}, appearanceUIPaths...)}, true
 	case catEditor:
 		return pageOwnership{include: [][]string{{"editor"}}}, true
 	case catLSP:
-		include := [][]string{{"lsp"}, {"agents", "errand_quiet"}, {"agents", "errand_project_offers"}}
+		include := [][]string{{"lsp"}}
 		if scope == setting.ScopeWorkspace {
-			include = append(include, []string{"analysis"}, []string{"prediction"})
+			include = append(include, []string{"analysis"})
 		}
-		return pageOwnership{include: include, exclude: [][]string{{"lsp", "languages"}, {"lsp", "server_priorities"}}}, true
+		return pageOwnership{include: include, exclude: [][]string{{"lsp", "languages"}, {"lsp", "server_priorities"}, {"lsp", "ask_errand"}}}, true
+	case catCompaction:
+		return pageOwnership{include: [][]string{{"agents", "compaction"}}}, true
 	case catUI:
 		include := [][]string{{"ui"}}
 		if scope == setting.ScopeApplication {
@@ -66,13 +68,8 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 	case catGit:
 		// The Git panel owns the repositories that a workspace leaves out.
 		return pageOwnership{include: [][]string{{"git"}, {"ui", "skip_lfs_track_confirmation"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}}, exclude: [][]string{{"git", "excluded"}}}, true
-	case catMemory:
-		// The Memory Agent page owns how memories are chosen.
-		return pageOwnership{include: [][]string{{"memory"}}, exclude: append([][]string{{"memory", "memory_category"}}, memoryAgentRecall...)}, true
 	case catSafety:
 		return pageOwnership{include: [][]string{{"safety"}}, exclude: [][]string{{"safety", "auto_permission"}, {"safety", "agent_commits"}, {"safety", "agent_pushes"}, {"safety", "full_access"}}}, true
-	case catAutoReviewPolicy:
-		return pageOwnership{include: [][]string{{"safety", "auto_permission"}}, exclude: autoReviewIdentity}, true
 	case catHistory:
 		return pageOwnership{include: [][]string{{"local_history"}}}, true
 	case catTerminal:
@@ -86,12 +83,19 @@ func pageOwnershipFor(category int, scope setting.Scope) (pageOwnership, bool) {
 		if scope != setting.ScopeWorkspace {
 			return pageOwnership{}, false
 		}
-		include := append([][]string{{"agents"}, {"memory", "memory_category"}}, autoReviewIdentity...)
-		include = append(include, memoryAgentRecall...)
-		return pageOwnership{include: include, exclude: [][]string{{"agents", "errand_quiet"}, {"agents", "errand_project_offers"}}}, true
+		include := [][]string{{"agents", "Enabled"}, {"agents", "ActiveProfile"}, {"agents", "MaxConcurrent"}, {"agents", "agent_profiles"}, {"agents", "shell"}, {"agents", "max_wait_minutes"}, {"agents", "work_messages"}}
+		for _, role := range agentRoles {
+			if role.page == catAgents {
+				include = append(include, role.path())
+			}
+		}
+		return pageOwnership{include: include}, true
 	}
 	return pageOwnership{}, false
 }
+
+// errandWork are the settings for what Errand does without a request.
+var errandWork = [][]string{{"agents", "errand_quiet"}, {"agents", "errand_project_offers"}, {"lsp", "ask_errand"}}
 
 // Appearance and General share the stored UI section. Use Appearance's field
 // bindings to divide that section, rather than a second list of leaf names.
@@ -112,11 +116,21 @@ func (m *Model) workspaceOverridesOwned(category int) bool {
 	owner, _ := pageOwnershipFor(category, setting.ScopeWorkspace)
 	for section, stored := range map[string]json.RawMessage{
 		"ui": m.storedOverrides.UI, "theme": m.storedOverrides.Theme, "git": m.storedOverrides.Git, "safety": m.storedOverrides.Safety,
-		"agents": m.storedOverrides.Agents, "history": m.storedOverrides.History,
+		"agents": m.storedOverrides.Agents, "history": m.storedOverrides.History, "lsp": m.storedOverrides.LSP,
 	} {
 		var keys map[string]json.RawMessage
 		_ = json.Unmarshal(stored, &keys)
 		for key, value := range keys {
+			if section == "agents" && key == "Categories" {
+				var roles map[string]json.RawMessage
+				_ = json.Unmarshal(value, &roles)
+				for role, choice := range roles {
+					if string(choice) != "{}" && string(choice) != "null" && owner.owns([]string{section, key, role}) {
+						return true
+					}
+				}
+				continue
+			}
 			if string(value) != "{}" && string(value) != "null" && owner.owns([]string{section, key}) {
 				return true
 			}
@@ -179,6 +193,10 @@ func fieldType(t reflect.Type, path []string) (reflect.Type, bool) {
 	for _, key := range path {
 		for t.Kind() == reflect.Pointer {
 			t = t.Elem()
+		}
+		if t.Kind() == reflect.Map && t.Key().Kind() == reflect.String {
+			t = t.Elem()
+			continue
 		}
 		if t.Kind() != reflect.Struct {
 			return nil, false

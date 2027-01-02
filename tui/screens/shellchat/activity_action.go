@@ -137,8 +137,7 @@ func (s *Screen) layoutStop(ctx ui.LayoutContext, width int) int {
 	if w+2 > width {
 		return width
 	}
-	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorError, PadLeft: 1, Bold: true, Tooltip: "Stop agent"}
-	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.stop", s.stopTarget, style)
+	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.stop", s.stopTarget, ui.ChipSpan(ui.ColorError, "Stop agent"))
 	return width - w - 1
 }
 
@@ -216,7 +215,8 @@ func (s *Screen) layoutAccess(ctx ui.LayoutContext, width int) int {
 	if w > width {
 		return width
 	}
-	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorWarning, PadLeft: 1, Bold: true, Tooltip: "Review or revoke shell access"}
+	style := ui.ChipSpan(ui.ColorWarning, "Review or revoke shell access")
+	style.Attention = true
 	s.runActions.Place(ctx, ui.Rect{X: s.layout.padLR + width - w, Y: s.height - 1, W: w, H: 1}, label, "chat.access", s.accessTarget, style)
 	return max(0, width-w-1)
 }

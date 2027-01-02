@@ -43,7 +43,7 @@ func (s *WorkspaceSettingsSurface) PhoneMenu() []ui.ActionBarButton {
 		return nil
 	}
 	menu := append([]ui.ActionBarButton(nil), s.phoneMenu...)
-	if form := s.activeForm(); form != nil && len(form.FieldStates()) > 0 && !s.Busy() {
+	if form := s.ActiveForm(); form != nil && len(form.FieldStates()) > 0 && !s.Busy() {
 		menu = append(menu, ui.ActionBarButton{Label: "Find a setting", Action: "settings.find", Enabled: true})
 	}
 	if s.showReset() {

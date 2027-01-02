@@ -146,7 +146,8 @@ func checkpointRole(depth int) string {
 // turn. Its preview cache and permitted outputs belong to the writer.
 func (a *Agent) checkpointWriter(p *provider.Provider, model string) *Agent {
 	writer := NewAgent(p, model, a.logger)
-	writer.CompactionNote = a.CompactionNote
+	writer.CompactionNote, writer.NoWorkRecord = a.CompactionNote, a.NoWorkRecord
+	writer.ManualFollowsWriter = a.ManualFollowsWriter
 	writer.MediaReadPolicy = &tools.MediaReadPolicy{Model: model, Standard: p.ProtocolID(), Modalities: p.InputModalities(model)}
 	return writer
 }
@@ -376,8 +377,9 @@ func (a *Agent) compactSource(ctx context.Context, msgs, source []provider.ChatM
 	if explicit {
 		a.checkpointRoute.clear(main)
 	}
-	// The user's /compact is Errand's in every agent state and with every
-	// setting. When Errand cannot run it follows the automatic rule, which
+	explicit = explicit && !a.ManualFollowsWriter
+	// The user's /compact is Errand's in every agent state, unless the user
+	// lets the automatic rule choose. When Errand cannot run it follows the automatic rule, which
 	// tries the provider only while it holds the conversation in its cache.
 	errandUnavailable := explicit && a.CompactionConfigError != nil
 	warm := (!explicit || errandUnavailable) && ProviderCompactionWorthwhile(main, targetModel, msgs)
@@ -637,7 +639,8 @@ const (
 // or connection, or before any output, the cache is empty: a cold native
 // request sent 491,798 uncached tokens to a new model. Then the cheaper
 // portable writer, usually Errand, writes the checkpoint. Provider only is
-// the user's explicit choice of the native route. A /compact never asks.
+// the user's explicit choice of the native route. A /compact asks only with
+// Agent.ManualFollowsWriter.
 // A context another route wrote is never sent to this provider, whatever the
 // setting: it needs an Errand handoff first.
 func ProviderCompactionWorthwhile(main *provider.Provider, model string, msgs []provider.ChatMessage) bool {
@@ -831,17 +834,20 @@ func (a *Agent) finishCheckpoint(ctx context.Context, msgs []provider.ChatMessag
 	// at most the checkpoint's own size or a fiftieth of the continuation,
 	// whichever is larger, so it is useful beside a short summary and never
 	// dominates a long one.
-	record := buildWorkRecord(msgs[1:], a.WorkDir)
+	var record provider.WorkRecord
 	var tree *insight.WorkingTreeEvidence
-	if a.WorkingTree != nil {
-		tree = a.WorkingTree(ctx)
+	if !a.NoWorkRecord {
+		record = buildWorkRecord(msgs[1:], a.WorkDir)
+		if a.WorkingTree != nil {
+			tree = a.WorkingTree(ctx)
+		}
 	}
 	workBudget := min(available-used, max(provider.EstimateMessageTokens(checkpointMsg, targetModel), continuationLimit/50))
 	if result.SourceTokens > 0 {
 		without := estimateCanonicalRequest(slices.Concat(msgs[:1], compacted, recentUsers, []provider.ChatMessage{continuity}), tools, targetModel)
 		workBudget = min(workBudget, result.SourceTokens-without-1)
 	}
-	if fitted, view, ok := fitWorkRecord(record, tree, workBudget, targetModel); ok {
+	if fitted, view, ok := fitWorkRecord(record, tree, workBudget, targetModel); ok && !a.NoWorkRecord {
 		compacted = append(compacted, workRecordMessage(fitted, view))
 	}
 	compacted = append(compacted, recentUsers...)

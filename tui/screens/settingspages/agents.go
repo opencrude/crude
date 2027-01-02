@@ -48,10 +48,6 @@ func (s *WorkspaceSettingsSurface) ShowErrandSetup() tea.Cmd {
 const errandModelHelp = "Errand does background work. A fast, low-cost model is a good choice. Enter fetches the list."
 
 var agentIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
-var agentRoles = []struct {
-	key, label string
-	index      int
-}{{"default", "Main Agent", catMain}, {"researcher", "Researcher", catResearcher}, {"crafter", "Crafter", catCrafter}, {"errand", "Errand", catErrand}, {"memory", "Memory Agent", catMemory}, {"auto-review", "Auto Review Agent", catAutoReviewPolicy}}
 
 type agentCatalog struct {
 	ui.Base
@@ -75,7 +71,9 @@ type agentCatalog struct {
 	profile                setting.AgentProfile
 	roleIndex              int
 	id, page, notice       string
-	record                 string // stable collection key while editing
+	record                 string        // stable collection key while editing
+	modelsPending          bool          // fetch only when a model tab is shown
+	pageShown              *ui.FormModel // the page's own form while its tab is open
 }
 
 func newAgentCatalog(owner *WorkspaceSettingsSurface) *agentCatalog {
@@ -124,6 +122,10 @@ func (c *agentCatalog) syncModel() {
 		c.toolPage = nil
 		c.refreshRows()
 	}
+	c.openPinned()
+	if c.page == rolePageTab && c.pageShown != nil && c.pageShown != c.pageForm() {
+		c.setPage(rolePageTab)
+	}
 	if c.draft != nil {
 		if c.capabilitySeen != c.model.capabilityRevision {
 			c.syncCapabilityFields()
@@ -154,6 +156,9 @@ func (c *agentCatalog) refreshRows() {
 	query := c.filter.Value()
 	match := textsearch.CompileFilter(query)
 	for _, entry := range c.model.agentEntries() {
+		if roleHasPage(entry.id) {
+			continue
+		}
 		name := entry.name
 		if entry.role != "" {
 			name += " · " + entry.role
@@ -238,6 +243,14 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	if c.draft != nil && key != "" && key == c.owner.Record() && !duplicate {
 		return nil
 	}
+	c.open(key, duplicate)
+	c.owner.focusID(c.form.ID())
+	c.form.FocusFirst()
+	return c.loadModels()
+}
+
+// open fills the editor without the focus.
+func (c *agentCatalog) open(key string, duplicate bool) {
 	c.toolPage = nil
 	c.roleIndex = -1
 	c.record = key
@@ -282,15 +295,10 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 			c.profile.Category = "crafter"
 		}
 	}
-	switch c.roleIndex {
-	case catAutoReviewPolicy:
+	if c.roleIndex == catAutoReviewPolicy {
 		c.model.autoReviewer = autoPermissionFromForm(c.model.autoReviewer, c.model.categories[catAutoReviewPolicy].Form)
-		c.draft = c.model.buildAutoReviewerForm()
-	case catMemory:
-		c.draft = c.model.buildAgentForm(c.base, false, c.model.recallFields()...)
-	default:
-		c.draft = c.model.buildAgentForm(c.base, c.roleIndex == catMain)
 	}
+	c.draft = c.model.roleForm(c.roleIndex, c.base)
 	if c.roleIndex < 0 {
 		c.draft.Field(fieldServiceTier).Options[0].Label = "Role"
 		name := ui.TextFieldState("agent-name", "Name", c.id, "Stable name used when delegating to this agent.")
@@ -333,14 +341,6 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	if len(c.base.AllowedTools) > 0 || len(c.base.DeniedTools) > 0 {
 		mode = "Custom selection"
 	}
-	if c.roleIndex == catErrand {
-		if field := c.draft.Field(fieldModel); field != nil {
-			field.Description = errandModelHelp
-		}
-		for _, field := range c.model.suggestionFields(c.model.agents.Suggestions) {
-			c.draft.AddField(field)
-		}
-	}
 	if c.roleIndex != catAutoReviewPolicy {
 		c.draft.AddField(ui.SelectFieldState("agent-tool-mode", "Tool access", mode, []ui.FormOption{{ID: "Role defaults", Label: "Inherit role"}, {ID: "Custom selection", Label: "Custom"}}, "Choose the available tools."))
 		c.syncCapabilityFields()
@@ -359,8 +359,14 @@ func (c *agentCatalog) begin(key string, duplicate bool) tea.Cmd {
 	c.refreshToolLimits()
 	c.setPage("model")
 	c.rebuildBar()
-	c.owner.focusID(c.form.ID())
-	c.form.FocusFirst()
+	c.modelsPending = true
+}
+
+func (c *agentCatalog) loadModels() tea.Cmd {
+	if !c.modelsPending || c.draft == nil || (c.page != "model" && c.page != "suggestions") {
+		return nil
+	}
+	c.modelsPending = false
 	if c.roleIndex == catErrand || c.roleIndex == catMemory {
 		return tea.Batch(c.model.prefetchModels(catAgents), c.model.syncSecondaryAccount())
 	}
@@ -447,12 +453,18 @@ func (c *agentCatalog) setPage(page string) {
 	if c.roleIndex == catErrand {
 		items = append(items, ui.TabItem{ID: "suggestions", Label: "Suggestions"})
 	}
+	if c.roleIndex == catMemory {
+		items = items[:2] // it has no tools
+	}
+	if own, ok := c.pinned(); ok && own.tab != "" {
+		items = append([]ui.TabItem{{ID: rolePageTab, Label: own.tab}}, items...)
+	}
 	c.tabs.SetItems(items, page)
 	page = c.tabs.ActiveID()
-	c.page = page
-	if page == "tools" && c.roleIndex == catMemory {
-		label, detail := "Background jobs", "No tools; memory completions use the model and instructions."
-		c.form.SetForm(formModel(&ui.FieldState{ID: "agent-no-tools", Label: label, Type: ui.FieldText, Value: ui.StringValue(detail), ReadOnly: true}), "", "")
+	c.page, c.pageShown = page, nil
+	if page == rolePageTab {
+		c.pageShown = c.pageForm()
+		c.form.SetForm(c.pageShown, "", "")
 		c.form.Scroll().ScrollTo(0)
 		return
 	}
@@ -500,19 +512,28 @@ func (c *agentCatalog) dirty() bool {
 // back is the editor's Back and Esc. An existing agent has already applied
 // its valid changes; a new agent is discarded.
 func (c *agentCatalog) back() ui.EventResult {
+	if _, ok := c.pinned(); ok {
+		return ui.EventResult{} // the page is the editor: Back leaves the page
+	}
 	c.closeDraft()
 	return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint | ui.InvalidateFocus}
 }
 
-func (c *agentCatalog) closeDraft() {
-	c.draft = nil
-	c.toolPage = nil
-	c.notice = ""
+func (c *agentCatalog) clearDraft() {
+	c.draft, c.toolPage, c.pageShown = nil, nil, nil
+	c.record, c.notice = "", ""
+	c.modelsPending = false
+	c.form.SetForm(nil, "", "")
 	c.model.categories[catAgents].Form = formModel()
 	c.refreshRows()
+}
+
+func (c *agentCatalog) closeDraft() {
+	record := c.record
+	c.clearDraft()
 	// A history or setup link can open a different agent than the selected row.
 	for i, row := range c.table.Rows() {
-		if row.ID == c.record {
+		if row.ID == record {
 			c.table.SelectIndex(i)
 			break
 		}
@@ -937,6 +958,7 @@ func (c *agentCatalog) HandleAction(_ ui.EventContext, action ui.Action) ui.Even
 		if c.draft != nil {
 			page, _ := action.Payload.(string)
 			c.setPage(page)
+			result.Cmd = c.loadModels()
 			// Enter and a click both hand the keyboard to the page itself.
 			if action.ID == "tabs.enter" || c.tabs.ActivatedByPointer() {
 				c.form.FocusFirst()

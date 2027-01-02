@@ -283,9 +283,17 @@ func applyPreferenceEdits(current *FileConfig, desired setting.App, edits []sett
 				path[1] = "max_concurrent"
 			case "ActiveProfile":
 				path[1] = "active_profile"
-			case "agent_profiles", "shell", "max_wait_minutes", "work_messages", "suggestions", "errand_quiet", "errand_project_offers":
 			default:
-				return fmt.Errorf("unknown agent setting")
+				// Only profile-backed choices need translation. For ordinary
+				// fields both schemas must accept the same path and value.
+				// Neither a file-only field nor a typo may enter the patch.
+				direct := []setting.Edit{{Path: path[1:], After: edit.After}}
+				if err := setting.ValidateEdits(setting.Agents{}, direct); err != nil {
+					return err
+				}
+				if err := setting.ValidateEdits(session.AgentsConfig{}, direct); err != nil {
+					return err
+				}
 			}
 		}
 		value := edit.After

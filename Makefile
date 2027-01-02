@@ -45,6 +45,7 @@ test-tui: ensure-libghostty protocol-check
 
 # Fast pre-merge coverage: components, frame-state seeds and reviewed actions.
 test-ui-state: ensure-libghostty
+	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(AgentPreferencePatchRejectsUnknownAndFileOnlyPaths|SettingsRoleTabsSurviveRestart|OnboardingConnectedAccountModelSaveAndExplicitSession|PredictionSettingsVisualHeadless|RunningManualCompactionUsesLiveWriter)$$' ./app ./tui/viewmodel ./agent/turnloop
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(Voice|Dictation|RelayConversation|RealtimeAnswersTheCall)' ./agent/voice ./core ./workspace/fileio ./tui/screens/settingspages ./tui/viewmodel ./tui/voicecall
 	go test -count=1 -timeout=90s ./internal/filelink
 	. scripts/libghostty_env.sh && go test -count=1 -timeout=90s -run '^Test(MarkdownFileLinksLeaveMountsAsText|WorkspaceTrustSaveBusyAndFailure|AnalysisTrustFailureKeepsRestrictedModeAvailable)' ./tui/rendering ./tui/viewmodel ./core

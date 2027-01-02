@@ -165,7 +165,7 @@ func (v *settingsJourneyVisual) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return v, v.App.settings.drainSurfaceCommands()
 			}
 		case tea.KeyF12:
-			v.App.openSettingsPage(settingsui.PageAgents, "role/memory")
+			return v, v.App.openApplicationAgentPage("role/memory", "model")
 		case tea.KeyF9:
 			return v, tea.Quit
 		case tea.KeyF10:

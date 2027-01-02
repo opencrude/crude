@@ -1,7 +1,6 @@
 package settingspages
 
 import (
-	"strings"
 	"testing"
 
 	"crude/agent/provider"
@@ -34,12 +33,6 @@ func TestChatGPTAccountShowsItsBackgroundDefaults(t *testing.T) {
 			t.Errorf("%s model = %q, want %q", tc.key, got, tc.model)
 		}
 		s.agents.back()
-	}
-	rows := bufferPlain(paintAccountSurface(t, s, 180, 40))
-	for _, want := range []string{provider.CodexBackgroundModel + " · " + setting.CodexRoleDefaultName, provider.CodexAutoReviewModel + " · " + setting.CodexRoleDefaultName} {
-		if !strings.Contains(rows, want) {
-			t.Fatalf("the agent list does not show %q:\n%s", want, rows)
-		}
 	}
 
 	// A model the user chose wins over the ChatGPT default.

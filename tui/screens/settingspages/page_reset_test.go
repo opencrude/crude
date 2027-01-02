@@ -32,8 +32,8 @@ func applyResetToOverrides(t *testing.T, stored setting.WorkspaceOverrides, edit
 }
 
 // A page reset removes exactly that page's choices. Pages sharing a stored
-// section used to wipe each other (Skills cleared MCP, Memory cleared the
-// Memory Agent, Code Intelligence cleared Language Servers).
+// section used to wipe each other (Skills cleared MCP, Code Intelligence
+// cleared Language Servers). Memory owns its agent.
 func TestWorkspacePageResetRemovesOnlyThatPage(t *testing.T) {
 	stored := setting.WorkspaceOverrides{
 		LSP:    json.RawMessage(`{"enabled":false,"languages":{"go":{"command":"gopls"}}}`),
@@ -57,8 +57,8 @@ func TestWorkspacePageResetRemovesOnlyThatPage(t *testing.T) {
 	m.SelectCategory(catMemory)
 	edits, _ = m.PageResetEdits()
 	got = applyResetToOverrides(t, stored, edits)
-	if string(got.Memory) != `{"memory_category":{"model":"m"}}` {
-		t.Fatalf("Memory reset touched the Memory Agent: %s", got.Memory)
+	if len(got.Memory) != 0 {
+		t.Fatalf("Memory reset left choices of its page: %s", got.Memory)
 	}
 
 	m.SelectCategory(catEditor)
@@ -85,6 +85,26 @@ func TestCollectionsOfferNoPageReset(t *testing.T) {
 		m.selected = catEditor
 		if !m.CanResetPage() {
 			t.Fatalf("%s Editor lacks its page reset", scope)
+		}
+	}
+}
+
+func TestErrandAndWorkingAgentsResetIndependently(t *testing.T) {
+	both := setting.WorkspaceOverrides{Agents: json.RawMessage(`{"Categories":{"default":{"Model":"main"},"errand":{"Model":"helper"}},"errand_quiet":true,"compaction":{"writer":"errand"}}`)}
+	for _, page := range []int{catAgents, catErrandPage} {
+		m := NewScoped(theme.DefaultDark(), setting.MergeAppWorkspace(setting.App{}, both), nil, setting.ScopeWorkspace, setting.App{}, both)
+		m.SelectCategory(page)
+		edits, _ := m.PageResetEdits()
+		left := applyResetToOverrides(t, both, edits)
+		m = NewScoped(theme.DefaultDark(), setting.MergeAppWorkspace(setting.App{}, left), nil, setting.ScopeWorkspace, setting.App{}, left)
+		for _, other := range []int{catAgents, catErrandPage, catCompaction} {
+			if m.workspaceOverridesPage(other) != (other != page) {
+				t.Errorf("reset %d changed wrong page %d: %s", page, other, left.Agents)
+			}
+		}
+		got := setting.MergeAppWorkspace(setting.App{}, left).Agents
+		if (got.Categories["errand"].Model == "helper") != (page == catAgents) || (got.Categories["default"].Model == "main") != (page == catErrandPage) {
+			t.Errorf("lost role isolation: %s", left.Agents)
 		}
 	}
 }

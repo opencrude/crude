@@ -26,7 +26,7 @@ func TestSettingsBackFollowsParentsNotVisits(t *testing.T) {
 		if nav := app.statusHeaderNavSegments(); len(nav) != 2 || nav[0].Action != "" || nav[1].Action != "" {
 			t.Fatalf("root shows unavailable navigation: %+v", nav)
 		}
-		page, _ := app.openSettingsPage(settingsui.PageAgents, "role/memory")
+		page, _ := app.openSettingsPage(settingsui.PageAgents, "role/researcher")
 		app.Update(size)
 		page.ShowAgent("role/crafter")
 		app.markSettingsChanged(page)
@@ -55,7 +55,7 @@ func TestSettingsHistoryRevisitsDetails(t *testing.T) {
 		page, _ := app.openSettingsPage(settingsui.PageAgents, "")
 		app.Update(tea.WindowSizeMsg{Width: 152, Height: 38})
 		app.View()
-		page.ShowAgent("role/memory")
+		page.ShowAgent("role/researcher")
 		app.markSettingsChanged(page)
 		app.Update(tea.WindowSizeMsg{Width: 152, Height: 38})
 		if text := app.View().RenderContent(); strings.Contains(text, "[ Back ]") {
@@ -81,7 +81,7 @@ func TestSettingsHistoryRevisitsDetails(t *testing.T) {
 			t.Fatalf("window=%v: missing forward path: %+v", windowed, app.navigationHistory())
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModAlt})
-		if page.Record() != "role/memory" || app.Win.ActiveGroup() != group {
+		if page.Record() != "role/researcher" || app.Win.ActiveGroup() != group {
 			t.Fatalf("window=%v: Forward lost the detail: %q, registry=%v history=%+v", windowed, page.Record(), app.actionRegistry != nil, app.navigationHistory())
 		}
 		app.Update(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModAlt})
@@ -201,7 +201,7 @@ func TestWindowedSettingsKeepsCategorySpacing(t *testing.T) {
 	app.openSettingsRail()
 	app.paintShellFrame()
 	frame := app.panes.layout.windows[app.Win.ActiveGroup()].fw
-	for _, pair := range [][2]string{{"Local History", "AI"}, {"Installs", "Security"}, {"Auto Review Policy", "Network"}} {
+	for _, pair := range [][2]string{{"Local History", "AI"}, {"Installs", "Network"}} {
 		_, last := windowTextCell(t, frame, pair[0])
 		_, heading := windowTextCell(t, frame, pair[1])
 		if heading != last+2 {

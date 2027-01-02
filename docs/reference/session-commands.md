@@ -178,11 +178,13 @@ shows:
   Stop cancels the compaction itself and its waiting messages. Only a turn
   that parks for recovery settles the request as a cancelled compaction row,
   because the parked checkpoint owns that context; the request never disappears.
-- **Who writes it.** Errand writes every `/compact` checkpoint from the complete
-  context, in any agent state and with every Compaction setting, also right
+- **Who writes it.** By default, Errand writes every `/compact` checkpoint from the complete
+  context, in any agent state and with every **Written by** choice, also right
   after a model change. The agent's model is not probed and does not receive the
   history. The agent then continues from the checkpoint where it was. If Errand
-  cannot run, the automatic rule chooses the writer and Notices say why.
+  cannot run, the automatic rule chooses the writer and Notices say why. Turn off
+  **Settings → Compaction → Errand writes /compact** to let the automatic rule
+  choose for `/compact` too.
   Automatic compaction chooses by cost; see
   [native compaction](adaptive-context.md#native-compaction-on-custom-connections).
 - **Nothing to compact, or already compacting.** A short footer notice says so.
@@ -533,7 +535,7 @@ review choice. **Manual** and **Auto Review** leave Full Access and select a
 review choice for this live session only.
 
 Full Access is for all chats, also in other workspaces and in later chats, until a
-person switches it off in any of them. **Settings → Security → Full Access** can
+person switches it off in any of them. **Settings → Command Safety → Full Access** can
 keep it in one chat; then it ends when Crude's core ends. The application setting
 (`safety.full_access`) has the choice, and agents cannot change it. A session
 applies it when it changes and when it opens.

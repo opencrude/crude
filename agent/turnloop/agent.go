@@ -141,6 +141,14 @@ type Agent struct {
 	// Precompaction is the agent's background checkpoint slot. Owners that
 	// span runs (sessions, child handles) provide it; nil uses a run-local one.
 	Precompaction *PrecompactionSlot
+	// NoPreparation writes every checkpoint when it is due, not before.
+	NoPreparation bool
+	// NoWorkRecord leaves the record of files, commands and Git state out of a
+	// checkpoint.
+	NoWorkRecord bool
+	// ManualFollowsWriter lets the automatic rule choose the writer of a
+	// checkpoint that the user asks for. Otherwise Errand writes it.
+	ManualFollowsWriter bool
 	// PriorCheckpointTokens is the size of this agent's last checkpoint,
 	// learned from earlier runs.
 	PriorCheckpointTokens int
@@ -432,6 +440,10 @@ type LiveSettings struct {
 	MaxOutputTokens     int
 	CompactionProvider  *provider.Provider
 	CompactionMaxOutput int
+	CompactionWriter    string // for an account without its own choice
+	NoPreparation       bool   // as Agent.NoPreparation
+	NoWorkRecord        bool   // as Agent.NoWorkRecord
+	ManualFollowsWriter bool   // as Agent.ManualFollowsWriter
 }
 
 // applyLiveSettings adopts the owner's current passive settings and reports
@@ -439,7 +451,12 @@ type LiveSettings struct {
 func (a *Agent) applyLiveSettings(live LiveSettings) bool {
 	changed := live.CompactionPercent != a.ContextCompactionPercent || live.RetentionTokens != a.CompactionRetentionTokens ||
 		live.MaxOutputTokens != a.MaxOutputTokens || live.CompactionProvider != a.CompactionProvider ||
-		live.CompactionMaxOutput != a.CompactionMaxOutput
+		live.CompactionMaxOutput != a.CompactionMaxOutput || live.NoPreparation != a.NoPreparation || live.NoWorkRecord != a.NoWorkRecord ||
+		live.ManualFollowsWriter != a.ManualFollowsWriter
+	a.NoPreparation, a.NoWorkRecord, a.ManualFollowsWriter = live.NoPreparation, live.NoWorkRecord, live.ManualFollowsWriter
+	before := a.Provider.CompactionMethod()
+	a.Provider.SetCompactionDefault(live.CompactionWriter)
+	changed = changed || a.Provider.CompactionMethod() != before
 	a.ContextCompactionPercent, a.CompactionRetentionTokens = live.CompactionPercent, live.RetentionTokens
 	a.MaxOutputTokens = live.MaxOutputTokens
 	a.CompactionProvider, a.CompactionMaxOutput = live.CompactionProvider, live.CompactionMaxOutput

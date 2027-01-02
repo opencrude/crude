@@ -22,7 +22,10 @@ pre-push hook runs `make workflow-check` to reject
 invalid Actions YAML and schema before a push. Conventions runs the same pinned
 checker on pushes and pull requests. It also runs
 `make test-ui-state` in the same job as the design audit, layout and
-lint. It runs the file-tree, UI and compositor packages, including all 32 Files-row marker
+lint. This includes first-run account setup, changing each AI role through its
+mounted model picker, restarting the core with both preference layers, resetting
+one page at a time, and checking the writer of a running `/compact`.
+It runs the file-tree, UI and compositor packages, including all 32 Files-row marker
 combinations, visibility settings, resize boundaries and checked-in fuzz seeds.
 Tree searches must put shallow hits first in the model and on screen, even
 when a deeper match scores better. Check arrows, activation, refresh, and

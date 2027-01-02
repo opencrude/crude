@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	// CompactionProviderFirst is Auto as an explicit choice of an account.
+	CompactionProviderFirst = "native-errand"
 	// CompactionProviderOnly never delegates a checkpoint to another model.
 	CompactionProviderOnly = "provider"
 	// CompactionErrandOnly skips native discovery as well as native compaction.
@@ -26,11 +28,24 @@ const (
 	supportCooling       = "cooling"
 )
 
-// CompactionMethod returns the explicit account policy; empty means Auto.
+// SetCompactionDefault sets the policy of an account without its own. A run can
+// change it between requests.
+func (p *Provider) SetCompactionDefault(method string) { p.compactionDefault.Store(&method) }
+
+// CompactionMethod returns the policy of the account, or else the one for all
+// accounts; empty means Auto.
 func (p *Provider) CompactionMethod() string {
 	if p == nil {
 		return ""
 	}
+	method := p.accountCompaction()
+	if fallback := p.compactionDefault.Load(); method == "" && fallback != nil {
+		return *fallback
+	}
+	return method
+}
+
+func (p *Provider) accountCompaction() string {
 	if b := p.boundAccount(); b != nil && b.lockCurrent() == nil {
 		defer b.unlock()
 		return accountCompactionMethod(b.slot.account)

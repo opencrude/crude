@@ -122,7 +122,11 @@ func (m *Model) unsavableReason() string {
 	if field := m.firstInvalidPreference(); field != nil {
 		return "Not saved. Correct " + field.Label + "."
 	}
-	if form := m.categories[catLSP].Form; form != nil && form.AnyDirty() {
+	for _, category := range []int{catLSP, catErrandPage} {
+		form := m.categories[category].Form
+		if form == nil || !form.AnyDirty() {
+			continue
+		}
 		form.ValidateAll()
 		for _, field := range form.Fields() {
 			if field.HasErrors() {

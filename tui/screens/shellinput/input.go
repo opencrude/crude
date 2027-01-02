@@ -250,7 +250,7 @@ func (s *Screen) Layout(ctx ui.LayoutContext, r ui.Rect) {
 				label = voice.icon.Prefix(s.tokens.NerdFont(), voice.label)
 				style.Tooltip = voice.tip
 				if s.action == ActionEndTalk {
-					style.Ink = ui.ColorError
+					style.Fill = ui.ColorError
 				}
 			} else if s.hint.steering {
 				label, style = input.SendControl(s.tokens, "Note")

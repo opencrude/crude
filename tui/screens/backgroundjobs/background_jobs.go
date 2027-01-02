@@ -386,7 +386,9 @@ func (s *Screen) Layout(ctx ui.LayoutContext, rect ui.Rect) {
 			label, tip, id string
 			disabled       bool
 		}{{"<", "Previous jobs", "jobs.previous", s.first == 0}, {">", "Next jobs", "jobs.next", s.first+s.capacity >= len(s.rows)}} {
-			s.page.Place(ctx, ui.Rect{X: rect.W - 8 + 4*i, W: 4, H: 1}, spec.label, spec.id, "", ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorAccent, PadLeft: 1, Bold: true, Disabled: spec.disabled, Tooltip: spec.tip})
+			style := ui.ChipSpan(ui.ColorAccent, spec.tip)
+			style.Disabled = spec.disabled
+			s.page.Place(ctx, ui.Rect{X: rect.W - 8 + 4*i, W: 4, H: 1}, spec.label, spec.id, "", style)
 		}
 	}
 	s.page.End()

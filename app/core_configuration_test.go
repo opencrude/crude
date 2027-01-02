@@ -286,3 +286,38 @@ func TestErrandPreferencesReopenSparse(t *testing.T) {
 		t.Fatal("reset changed a neighbor or retained a default")
 	}
 }
+
+// The Compaction page is the only choice in the agents section here, so nothing
+// else makes the file keep it.
+func TestCompactionChoicesReopenSparse(t *testing.T) {
+	defer setTestHome(t, t.TempDir())()
+	application, err := New(Opts{FC: DefaultFileConfig()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	edits := []setting.Edit{{Path: []string{"agents", "compaction", "writer"}, After: json.RawMessage(`"errand"`)}, {Path: []string{"agents", "compaction", "percent"}, After: json.RawMessage("0")}}
+	if _, err = application.commitCorePreferences(edits); err != nil {
+		t.Fatal(err)
+	}
+	if got := FileConfigToAppSettings(LoadFileConfig()).Agents.Compaction; got.Writer != setting.CompactionErrand || got.Percent == nil || *got.Percent != 0 {
+		t.Fatalf("reopened compaction = %+v", got)
+	}
+	for _, edit := range edits {
+		if _, err = application.commitCorePreferences([]setting.Edit{{Path: edit.Path}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := FileConfigToAppSettings(LoadFileConfig()).Agents.Compaction; got != (setting.Compaction{}) {
+		t.Fatalf("reset kept %+v", got)
+	}
+}
+
+func TestAgentPreferencePatchRejectsUnknownAndFileOnlyPaths(t *testing.T) {
+	for _, path := range [][]string{{"agents", "profiles", "default", "turn_logs"}, {"agents", "compaction", "typo"}, {"agents", "typo"}} {
+		var current FileConfig
+		edits := []setting.Edit{{Path: []string{"agents", "compaction", "writer"}, After: json.RawMessage(`"errand"`)}, {Path: path, After: json.RawMessage("true")}}
+		if err := applyPreferenceEdits(&current, setting.App{}, edits); err == nil || current.Agents != nil || current.raw != nil {
+			t.Errorf("invalid edit %v was not rejected atomically: %v", path, err)
+		}
+	}
+}

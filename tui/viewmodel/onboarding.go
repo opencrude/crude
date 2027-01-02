@@ -340,7 +340,7 @@ func (m *App) continueOnboardingErrand(saved *settingsui.Model, body *settingsui
 	if m.activeSettingsPage() != body && m.activeSettingsDeck() != body {
 		return
 	}
-	if next, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.PageAgents, ""); next != nil && !next.Unfinished() {
+	if next, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.PageErrand, ""); next != nil && !next.Unfinished() {
 		m.runDetachedAsyncCmd(next.ShowErrandSetup())
 		m.markSettingsChanged(next)
 	}

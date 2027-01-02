@@ -29,10 +29,10 @@ func (m *Model) errandFields(lsp setting.LSP) []*ui.FieldState {
 }
 
 func (m *Model) collectErrand(agents *setting.Agents) {
-	if quiet := m.fieldAt(catLSP, fieldErrandQuiet); quiet != nil {
+	if quiet := m.fieldAt(catErrandPage, fieldErrandQuiet); quiet != nil {
 		agents.ErrandQuiet = new(ui.BoolFieldValue(quiet))
 	}
-	if offers := m.fieldAt(catLSP, fieldErrandOffers); offers != nil {
+	if offers := m.fieldAt(catErrandPage, fieldErrandOffers); offers != nil {
 		agents.ErrandProjectOffers = new(ui.BoolFieldValue(offers))
 	}
 }

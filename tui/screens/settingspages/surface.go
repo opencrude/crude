@@ -265,7 +265,11 @@ func (s *WorkspaceSettingsSurface) accountsOpen() bool {
 }
 
 func (s *WorkspaceSettingsSurface) agentsOpen() bool {
-	return s.model != nil && s.model.SelectedCategory() == catAgents
+	if s.model == nil {
+		return false
+	}
+	_, own := pinnedRole(s.model.SelectedCategory())
+	return own || s.model.SelectedCategory() == catAgents
 }
 
 func (s *WorkspaceSettingsSurface) lspServersOpen() bool {
@@ -441,7 +445,12 @@ func (s *WorkspaceSettingsSurface) SetWindowNavigation(windowed, wide bool) {
 }
 
 // PreferredFocus returns the first stable control for a newly mounted page.
-func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID { return s.form.ID() }
+func (s *WorkspaceSettingsSurface) PreferredFocus() ui.ComponentID {
+	if form := s.ActiveForm(); form != nil {
+		return form.ID()
+	}
+	return s.form.ID()
+}
 
 // The page's keyboard cycle: the header's reset link (when shown), the page
 // content, an editor's actions (when shown), then back to the start.
@@ -460,7 +469,9 @@ func (s *WorkspaceSettingsSurface) FocusStart() {
 		s.focusID(s.reset.ID())
 		return
 	}
-	s.form.FocusFirst()
+	if form := s.ActiveForm(); form != nil {
+		form.FocusFirst()
+	}
 	s.FocusForm()
 }
 
@@ -472,7 +483,9 @@ func (s *WorkspaceSettingsSurface) focusBeforeContent() {
 	case s.footer().bar != nil:
 		s.FocusActions()
 	default:
-		s.form.FocusLast()
+		if form := s.ActiveForm(); form != nil {
+			form.FocusLast()
+		}
 		s.FocusForm()
 	}
 }
@@ -571,6 +584,17 @@ func (s *WorkspaceSettingsSurface) ShowAgentPage(id, page string) tea.Cmd {
 		return nil
 	}
 	s.syncModel()
+	if target := RolePage(id); target != s.model.Page() {
+		return s.navigatePage(target, "").Cmd
+	}
+	if s.rolePageOpen() {
+		if page != "" {
+			s.agents.setPage(page)
+		}
+		s.agents.form.FocusFirst()
+		s.FocusForm()
+		return s.TakeLoad()
+	}
 	cmd := s.agents.begin(id, false)
 	if page != "" && s.agents.draft != nil {
 		s.agents.setPage(page)
@@ -704,6 +728,9 @@ func (s *WorkspaceSettingsSurface) paneTitleParts() []string {
 		if s.agents.draft == nil {
 			return []string{"Agents"}
 		}
+		if _, own := s.agents.pinned(); own {
+			return []string{s.pageName()}
+		}
 		label := s.agents.id
 		if label == "" {
 			label = "New agent"
@@ -770,7 +797,7 @@ func (s *WorkspaceSettingsSurface) pageHint() string {
 			return "Name the copy and check its key."
 		}
 		return "Check the address before you change the key."
-	case s.agentsOpen() && s.agents.draft != nil:
+	case s.model.selected == catAgents && s.agents.draft != nil:
 		return "Model, instructions and tool access for this agent."
 	case s.lspServersOpen() && s.lsp.draft != nil:
 		return "Command, files and environment for this server."
@@ -834,7 +861,8 @@ func (s *WorkspaceSettingsSurface) unfinishedEditor() string {
 
 // editorOpen reports an open editor on any settings page.
 func (s *WorkspaceSettingsSurface) editorOpen() bool {
-	return s.model.accountEditor != nil || s.agents.draft != nil || s.lsp.draft != nil || s.model.capabilityDraft != nil
+	_, own := s.agents.pinned()
+	return s.model.accountEditor != nil || s.agents.draft != nil && !own || s.lsp.draft != nil || s.model.capabilityDraft != nil
 }
 
 func (s *WorkspaceSettingsSurface) syncModel() {
@@ -1114,7 +1142,7 @@ func (s *WorkspaceSettingsSurface) Layout(ctx ui.LayoutContext, r ui.Rect) {
 	s.categoriesLink.Layout(ctx, ui.Rect{})
 	// A keyboard has Ctrl+F and the field menu has Find on page. A phone needs
 	// a link it can tap.
-	if form := s.activeForm(); form != nil && len(form.FieldStates()) > 0 && s.phone() && right >= formX+5 {
+	if form := s.ActiveForm(); form != nil && len(form.FieldStates()) > 0 && s.phone() && right >= formX+5 {
 		right -= 4
 		s.findLink.Layout(ctx, ui.Rect{X: right, Y: s.descriptionRow(), W: 4, H: 1})
 		right -= 2
@@ -1466,7 +1494,7 @@ func (s *WorkspaceSettingsSurface) FieldHint(focused ui.ComponentID) string {
 		}
 		return ""
 	}
-	form := s.activeForm()
+	form := s.ActiveForm()
 	if s.remoteAdmin() && s.model.saveFailed != "" {
 		return s.model.saveFailed
 	}
@@ -1595,7 +1623,7 @@ func (s *WorkspaceSettingsSurface) HandleAction(ctx ui.EventContext, action ui.A
 	}
 	switch action.ID {
 	case ui.ActionToggleSection:
-		if form := s.activeForm(); form != nil {
+		if form := s.ActiveForm(); form != nil {
 			id, _ := action.Payload.(string)
 			form.ToggleSection(id)
 			s.focusID(form.ID())
@@ -2360,7 +2388,7 @@ func (s *WorkspaceSettingsSurface) cancelSettings() ui.EventResult {
 	if s.capabilitiesOpen() && (s.capCatalog.detail || s.capCatalog.edit != "") {
 		return s.capCatalog.back()
 	}
-	if s.agents.draft != nil {
+	if _, own := s.agents.pinned(); s.agents.draft != nil && !own {
 		s.model.SelectCategory(catAgents)
 		s.syncModel()
 		return s.agents.back()

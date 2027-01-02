@@ -879,6 +879,7 @@ var wireTypes = []any{
 	new(p28.AutoSaveMode),
 	new(p28.Category),
 	new(p28.CommandSeverityRule),
+	new(p28.Compaction),
 	new(p28.DesktopNotifications),
 	new(p28.Edit),
 	new(p28.Editor),

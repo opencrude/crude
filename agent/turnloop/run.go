@@ -827,8 +827,8 @@ steps:
 			// connection; Errand cannot prepare it ahead. A /compact, or a
 			// context the main model does not hold in cache, takes the
 			// portable path.
-			nativePlanned := a.Provider.NativeCompactionPlanned(a.Model) && requested == "" && !handoff && ProviderCompactionWorthwhile(a.Provider, a.Model, msgs)
-			serial := nativePlanned || provider.SerializesWith(compactionConnection, a.Provider)
+			nativePlanned := a.Provider.NativeCompactionPlanned(a.Model) && (requested == "" || a.ManualFollowsWriter) && !handoff && ProviderCompactionWorthwhile(a.Provider, a.Model, msgs)
+			serial := nativePlanned || a.NoPreparation || provider.SerializesWith(compactionConnection, a.Provider)
 			deferCompaction := func(at int) bool {
 				if overflowPressure || activeTokens >= hardLimit {
 					return false

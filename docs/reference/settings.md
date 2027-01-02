@@ -264,9 +264,29 @@ list. **Update account** applies all the rules. Back keeps the draft;
   agent requests and the selected OpenRouter search model. See [semantic
   control](control-contract.md#one-api-and-its-owners).
 
-**Who writes summaries** in the account editor selects **Auto** (default), **The provider**
-(called Provider only in these documents) or **Errand** (Errand only) for
-automatic compaction; `/compact` is always written by Errand.
+**Settings → Compaction** is how every agent makes a long chat short
+(`setting.Compaction`, stored in `agents.compaction`; absent fields are the
+defaults). **Written by** is **Native, then Errand** (default, called Auto in these
+documents), **Native only** (Provider only) or **Errand only**. The other choices:
+
+| Choice | Default | Effect |
+|---|---|---|
+| Errand writes /compact | On | Off: `/compact` follows **Written by** |
+| Compact on its own | On | Off: only when asked, or when the context does not fit |
+| When it is full to | Auto | A percentage instead of the cost rule |
+| Prepare early | On | Off: the summary is written when it is due; the agent waits |
+| Compact Errand after its work | On | Off: the workspace Errand keeps its chat |
+| Keep word for word | Empty | Tokens of earlier user text that stay as they were |
+| Add a work record | On | Off: no list of files, commands and Git changes |
+
+An agent's own **Summarize a chat at** and **Keep word for word** win over this
+page. In Workspace scope, a blank threshold or retention field explicitly
+selects Auto (stored as `-1` for the percentage and `0` for retention) when
+clearing a fixed choice. Reset the page to inherit the application values.
+The writer can also be set by **Who writes summaries** of an account. That account field is
+**As all accounts** (default) or one of the same three writers. All of these
+apply to live agents before their next request.
+
 Auto checks the selected wire and model at first need. It skips the provider
 after a model change, because the new model does not have the conversation in
 its cache. For any checkpoint the provider does not write, Errand writes it, or
@@ -534,8 +554,7 @@ terminal is available.
 
 ### Skills, MCP, Sources, and Acquisition
 
-These entries follow Memory within the existing AI category group, before Security
-and IDE. The category rail, filtering and keyboard navigation use the same grouped
+These entries are last in the AI category group, before IDE. The category rail, filtering and keyboard navigation use the same grouped
 order in both settings scopes.
 
 Skills and MCP use a single store-style catalog, not administration tables or
@@ -934,7 +953,7 @@ Development builds never check for releases or show update prompts. See
 ### Network
 
 Application Settings has a dedicated **Network** group ordered last in the rail
-after AI, Security, and IDE:
+after AI and IDE:
 **Connection**, **Proxy**, **Certificates**, and **Remote access**. A workspace can
 select its own proxy. Workspace scope displays the other values read-only, never a
 project-controlled trust override. Connection reuse and HTTP/2, HTTP(S)/SOCKS routing, custom roots,
@@ -1029,8 +1048,12 @@ default; zero **Longest request** means Unlimited.
 
 ### Agents Catalog
 
-Application Settings has one **Agents** catalog for Main Agent, Researcher,
-Crafter, Errand, **Memory Agent**, **Auto Review Agent**, and reusable named agents. Built-in roles can
+Application Settings has one **Agents** catalog for the agents that do the user's
+work: Main Agent, Researcher, Crafter and reusable named agents. Errand, Memory
+Agent and Auto Review Agent work for Crude. Each has its own page in the AI group
+(**Errand**, **Memory**, **Auto Review**) and is not in the catalog. Such a page is the
+same agent editor for one fixed agent (`role_page.go`); the page's own settings
+are its first tab. Links to `role/errand`, `role/memory` and `role/auto-review` open these pages. Built-in roles can
 be edited and reset to shipped defaults but not removed; Main Agent stays
 available as a fallback. Named agents can be added, cloned, edited, disabled,
 re-enabled, reset when shipped, and removed. None of those actions cancels work
@@ -1074,7 +1097,7 @@ Agent's), it uses that model:
 | Memory Agent | follows Errand | memory consolidation |
 | Auto Review Agent | `codex-auto-review` | reviewing actions before they run |
 
-The Agents list and the editors name it **ChatGPT default**. A model the user
+The editors name it **ChatGPT default**. A model the user
 chooses always wins, and agents that do their own coding (Main Agent,
 Researcher, Crafter) keep their models. When the account's model list is loaded
 and does not offer the model (some plans do not), the ordinary inheritance
@@ -1088,11 +1111,12 @@ listed Terra model) and fails when OpenAI changes them.
 Memory Agent uses no tools. Its account and model follow Errand unless the
 user chooses an override. Session Settings shows the session's effective
 Errand connection in both the Memory Agent row and its editor. Changing only
-Thinking or Speed keeps that connection live. Instructions and availability remain independent in
-Agents, and the recall budget and extraction cadence remain on the Memory page. Disabling Memory Agent
+Thinking or Speed keeps that connection live. **Settings → Memory** has the recall
+budget and extraction cadence on **Memories**, and the agent on **Model** and
+**Instructions**. Disabling Memory Agent
 stops its automatic jobs and recall without deleting stored memories.
 
-**Agents › Memory Agent › Model** sets the account and model that write, tidy and
+**Memory → Model** sets the account and model that write, tidy and
 choose memories. For each message Crude sends the list of memory titles and the
 message to that model, and adds the memories that it names. A quick model is enough.
 Under **Advanced**, **Memory recall** sets how memories follow an agent's work
@@ -1122,19 +1146,16 @@ the OpenAI Decisions API at `decisions` under their API base (shared `input`, na
 the other when a request fails.
 
 Auto Review Agent is a separate no-tools built-in. Its model options, enable
-switch, restrictions, and policy live on its Model / Instructions / Review tabs
-in Agents. Its account and model follow
+switch, restrictions, and policy live on the Model / Instructions / Review tabs
+of **Settings → Auto Review**. Its account and model follow
 Errand's configured workspace connection unless the user chooses an override.
 On a ChatGPT account it uses Codex's review model. It never uses session
 overrides or the Main Agent's model as a reviewer. Restrictions
 can only narrow approvals and are limited to 1,024 bytes. Turning Auto Review on
 is a separate choice. A tool confirmation offers an `Auto Review…` choice while the
-agent is off; it opens this same Agents page instead of answering the request,
+agent is off; it opens this page instead of answering the request,
 so the user turns on automatic review without hunting through Settings. It is
-not YOLO: a block or an unsure answer never runs the action. Security → Auto Review
-Policy is a synchronized projection of the same persisted policy, not a second
-runtime authority. Resetting the
-agent identity does not reset that policy. Hard constraints are stated beside
+not YOLO: a block or an unsure answer never runs the action. Resetting the Auto Review page resets both the reviewer and its policy. Hard constraints are stated beside
 the controls they constrain and in this reference; they are not exposed as
 editable controls.
 Configured restrictions also apply to native model-command aliases and cannot
@@ -1377,14 +1398,13 @@ background model of a ChatGPT account (`setting.ErrandReady`). The choice stays
 absent in the file until a person turns it on or off, and an explicit Off
 stays. Without an Errand model it is off; a Main Agent model alone never starts
 it. Errand suggestions keep their own consent for each workspace, because they
-send code while a person types. Settings → Agents →
+send code while a person types.
 Auto Review Agent can use Errand's configured workspace account and model.
 Changing that binding is human-only. With no valid connection, the reviewer
 cannot approve the request. Its Review tab owns thinking effort, response
 format, denial handling, per-attempt timeout, initial and retry token budgets,
 retry count/growth, and input bytes. There is no lifetime/per-turn review-count
-cap. Security → Auto
-Review Policy edits the same persisted values. Security → Command Safety still
+cap. **Settings → Command Safety**
 owns command severity and confirmation. Hard blocks, human-only permanent
 grants, and uncertainty fallback remain enforced independently and are
 described beside the relevant controls.
@@ -1590,9 +1610,10 @@ automatic migration or guessed configuration repair.
 Each preference page has exactly one reset, owned by `tui/screens/settingspages/page_reset.go`:
 **Use Application settings** in Workspace scope (removes the page's stored
 workspace leaves) and **Restore defaults** in Application scope. A reset removes
-only the paths that page owns; pages sharing a stored section (Memory and the
-Memory Agent, Security and the Auto Review Agent, Code Intelligence and Language
-Servers, Skills and MCP) never clear each other. Collection pages (Accounts,
+only the paths that page owns, with the agent of an Errand, Memory or Auto Review
+page; pages sharing a stored section (Agents, Errand and Compaction, Command
+Safety and Auto Review, Code Intelligence, Errand and Language Servers, Skills and
+MCP) never clear each other. Collection pages (Accounts,
 Agents in Application scope, Skills, MCP, Sources, Language Servers) and Network
 have no page reset; their items are reset or removed individually. A reset
 clears the page's staged model, so a reverted value cannot be saved back.
@@ -1916,8 +1937,8 @@ named-agent session edits affect that profile in the current session, both when
 selected as root and when used for delegation, and do not change its role or
 other profiles. Root-only overrides remain separate. Picker navigation preserves
 staged edits; Reset removes the exact session overrides. The Auto Review Agent
-has its own independent account and speed in the application/workspace Agents
-editor. The tier applies only
+has its own independent account and speed on the application/workspace Auto
+Review page. The tier applies only
 where the connection's protocol offers it and is otherwise ignored, so a choice
 never breaks a backend without tiers. Children use their named profile's tier
 when set, otherwise their role's. `/fast`, `/ultrafast` and `/flex`
@@ -2036,7 +2057,7 @@ computer is busy and until a new server's memory hint is free. It does not
 restart language servers. See
 [project check](editor.md#project-check-of-closed-files).
 
-**Automatic Errand work.** **Code Intelligence → What Errand does on its own**
+**Automatic Errand work.** **Errand → Background work → What Errand does on its own**
 has a switch for each kind of work and **Quiet in this project**. The Errand
 menu has the same switches for the open project. `agents.errand_quiet` (default false) and
 `agents.errand_project_offers` (default true) are sparse application and
@@ -2205,7 +2226,7 @@ runtime and native-platform acceptance gaps.
 
 ### Workspace prediction consent
 
-**Code Intelligence → Errand suggestions** edits the workspace-owned
+**Errand → Background work → Errand suggestions** edits the workspace-owned
 `prediction` category, independently of analysis Trust and session Code
 Intelligence:
 
@@ -2225,10 +2246,10 @@ settings change, the shell reads readiness and the hourly meter from the core.
 Application scope shows two read-only **Workspace only** rows. Switching scope
 rebases from the effective workspace projection, not blocked raw overrides.
 Invalid drafts remain visible and cannot become consent through Save.
-Code Intelligence Reset removes prediction and analysis choices independently,
-while preserving the language-server inventory.
+Errand Reset removes the prediction choices. Code Intelligence Reset removes the
+analysis choices and keeps the language-server inventory.
 
-The **Agents → Errand → Suggestions** tab sets the application-level connection
+The **Errand → Suggestions** tab sets the application-level connection
 and limits for suggestions. Choose **Errand's account** or **Errand's model**
 to use that part of Errand's binding. Crude sets thinking to none. Chat uses
 the normal provider client. Fill-in-the-middle uses the selected format and
@@ -2473,9 +2494,8 @@ UI remains a limitation, not a promised automatic host selection.
   owning session's live YOLO state bypasses review and confirmation for that
   root's complete descendant tree without affecting another root/session. Its
   enable switch, explicitly pinned account/model, extra restrictions and
-  complete runtime policy live on the Agents Model / Instructions / Review
-  tabs. Security > Auto Review Policy is a synchronized projection of that
-  same persisted authority, not a second configuration owner. Thinking effort,
+  complete runtime policy live on the Model / Instructions / Review tabs of
+  Settings → Auto Review, the only configuration owner. Thinking effort,
   response format, timeout, initial/retry token budgets, attempt count/growth,
   input bytes and denial behavior must never become hidden runtime constants.
   There is no lifetime or per-turn review-count cap: every exact non-hard-blocked
@@ -2485,8 +2505,8 @@ UI remains a limitation, not a promised automatic host selection.
   to the user by default. **Tell the agent** is an explicit choice; neither
   choice can approve uncertainty, secret/oversized input or exhausted recovery. Unknown,
   network, destructive and shell-composed operations are reviewer evidence, not
-  structural exclusions; immutable hard blocks still run before review. Security
-  keeps Command Safety separate. Never add toggles for hard blocks, human-owned
+  structural exclusions; immutable hard blocks still run before review. Command
+  Safety is a separate page. Never add toggles for hard blocks, human-owned
   authority changes, or mandatory restore safeguards; explain those constraints beside the
   controls they govern. A rejected reviewer result never becomes an Always
   allow grant.

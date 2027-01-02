@@ -299,7 +299,7 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 	// new-model is a model change: Errand already prepared a checkpoint of
 	// the same source, so the handoff reuses it instead of extracting the
 	// old history again.
-	for _, mode := range []string{"resume", "new-account", "manual", "new-model"} {
+	for _, mode := range []string{"resume", "new-account", "manual", "new-model", "no-preparation"} {
 		t.Run(mode, func(t *testing.T) {
 			server := &precompactionServer{rounds: 0}
 			endpoint := server.start(t)
@@ -328,6 +328,7 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 			defer slot.Close()
 			a := precompactionAgent(t, endpoint.BaseURL(providersim.Chat), "precompaction-slot-model")
 			a.Precompaction = slot
+			a.NoPreparation = mode == "no-preparation"
 			if mode == "new-model" {
 				// Only Errand may write a model-change checkpoint.
 				a.CompactionProvider = provider.FromPreset("openai-chat", "key", endpoint.BaseURL(providersim.Chat))
@@ -344,6 +345,12 @@ func TestPreparedCheckpointAcrossRequestBoundaries(t *testing.T) {
 			history = append(history, provider.NewTextMessage("user", "short question"))
 			archive := a.Run(t.Context(), history, "system", nil, nil, "", nil)
 			job := slot.current()
+			if mode == "no-preparation" {
+				if job != nil || server.compactions.Load() != 0 || server.main.Load() == 0 {
+					t.Fatal("turn must continue past halfway without preparing a summary")
+				}
+				return
+			}
 			if job == nil {
 				t.Fatal("no background preparation was started past halfway")
 			}

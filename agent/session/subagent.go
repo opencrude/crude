@@ -663,8 +663,7 @@ func (r *SubAgentRunner) launchSubAgent(ctx context.Context, spec turnloop.SubAg
 	if cfg != nil {
 		a.CommandPolicy = safety.CommandPolicyFromSettings(cfg.Safety)
 	}
-	a.ContextCompactionPercent = turnloop.CompactionPercentSetting(spec.ContextCompactionPercent)
-	a.CompactionRetentionTokens = turnloop.RetentionSetting(spec.ContextRetentionTokens)
+	a.ContextCompactionPercent, a.CompactionRetentionTokens = cfg.compactionChoice(spec.ContextCompactionPercent, spec.ContextRetentionTokens)
 	r.bindChildLiveSettings(a, cfg, spec)
 	a.AgentID = spec.ID
 	a.TurnGeneration = 1
@@ -1173,8 +1172,7 @@ func (r *SubAgentRunner) ResumeRecovery(parentCheckpoint sessiondb.RecoveryCheck
 		live.CompactionMaxOutput = compactionCfg.ModelMaxOutput
 	}
 	live.CommandPolicy = safety.CommandPolicyFromSettings(cfg.Safety)
-	live.ContextCompactionPercent = turnloop.CompactionPercentSetting(spec.ContextCompactionPercent)
-	live.CompactionRetentionTokens = turnloop.RetentionSetting(spec.ContextRetentionTokens)
+	live.ContextCompactionPercent, live.CompactionRetentionTokens = cfg.compactionChoice(spec.ContextCompactionPercent, spec.ContextRetentionTokens)
 	r.bindChildLiveSettings(live, cfg, spec)
 	live.AgentID, live.TurnGeneration = spec.ID, parentCheckpoint.Status.Generation
 	live.Depth, live.ParentID, live.Policy = spec.Depth, spec.ParentID, spec.Policy

@@ -165,3 +165,20 @@ func TestNarrowUnitFieldKeepsTheNumberVisibleAtTheEndCaret(t *testing.T) {
 		t.Fatalf("narrow unit hid its number despite space to show it:\n%s", got)
 	}
 }
+
+func TestPhoneNumberShowsUnitsOnlyForNumbers(t *testing.T) {
+	for _, width := range []int{24, 48} {
+		for _, value := range []string{"", "9000"} {
+			field := TextFieldState("keep", "Keep word for word", value, "")
+			field.Numeric, field.Unit, field.Placeholder = true, "tokens", "Automatic"
+			form, _, _ := paintedForm(t, field)
+			form.Layout(LayoutContext{Compact: true, Touch: true}, Rect{W: width, H: 10})
+			buf := surface.NewCellBuffer(width, 10)
+			form.Paint(buf, 0, 0, PaintContext{})
+			text := formBufferPlain(buf)
+			if value == "" && (!strings.Contains(text, "Automatic") || strings.Contains(text, "tokens")) || value != "" && (!strings.Contains(text, value) || !strings.Contains(text, "tokens")) {
+				t.Errorf("width %d, value %q:\n%s", width, value, text)
+			}
+		}
+	}
+}

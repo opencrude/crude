@@ -15,6 +15,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/types/conversation"
+	"crude/types/setting"
 	"crude/types/usertext"
 )
 
@@ -272,7 +273,8 @@ func (s *Session) compactionIdentity(agentID, trigger string) (providerID, accou
 		effectiveCfg = s.runtimeProfile.EffectiveConfig(agentID)
 	}
 	main := effectiveCfg.ActiveDefaultCategory()
-	if p, err := effectiveCfg.providerForCategory(main); err == nil && p.UsesNativeCompaction() && trigger != turnloop.CompactionTriggerManual {
+	if p, err := effectiveCfg.providerForCategory(main); err == nil && p.UsesNativeCompaction() &&
+		(trigger != turnloop.CompactionTriggerManual || effectiveCfg.Agents.Compaction.Manual == setting.CompactionManualAutomatic) {
 		s.msgsMu.Lock()
 		warm := turnloop.ProviderCompactionWorthwhile(p, main.Model, s.activeContext)
 		s.msgsMu.Unlock()
@@ -477,13 +479,25 @@ func (s *Session) loopEndCompactionWorthwhile(agentID string) bool {
 	return false
 }
 
+// compactionPolicy is the saved choice for every agent.
+func (s *Session) compactionPolicy(agentID string) setting.Compaction {
+	cfg := s.cfg
+	if s.runtimeProfile != nil {
+		cfg = s.runtimeProfile.EffectiveConfig(agentID)
+	}
+	if cfg == nil {
+		return setting.Compaction{}
+	}
+	return cfg.Agents.Compaction
+}
+
 // startLoopEndCompaction compacts the workspace Errand after its agentic loop
 // ends naturally. Errand is permanent, so each finished loop leaves a small
 // checkpoint instead of a growing transcript. Like a requested compaction it
 // registers while the finishing turn still owns admission. A compaction that
 // is already registered (a human /compact) makes this one unnecessary.
 func (s *Session) startLoopEndCompaction(agentID string) func() {
-	if !s.loopEndCompactionWorthwhile(agentID) {
+	if s.compactionPolicy(agentID).ErrandAfterWork == setting.CompactionPartOff || !s.loopEndCompactionWorthwhile(agentID) {
 		return func() {}
 	}
 	prepared, registered := s.registerCompaction(agentID, newCompactionOperationID(), turnloop.CompactionTriggerLoopEnd, true, nil)
@@ -594,7 +608,10 @@ func (s *Session) runPreparedCompaction(
 	usageModel = extractor.Model
 	compactAgent := s.newAgent(extractor, effectiveCfg.IsMultiAgentEnabled(), extractor.InputModalities(extractor.Model))
 	compactAgent.NativeCompactionProvider = main
-	if configErr == nil {
+	policy := effectiveCfg.Agents.Compaction
+	compactAgent.NoWorkRecord = policy.WorkRecord == setting.CompactionPartOff
+	compactAgent.ManualFollowsWriter = policy.Manual == setting.CompactionManualAutomatic
+	if configErr == nil && (trigger != turnloop.CompactionTriggerManual || !compactAgent.ManualFollowsWriter) {
 		compactAgent.UseErrandCheckpointWriter()
 	}
 	compactAgent.CompactionTargetOutput = activeCfg.ModelMaxOutput
@@ -606,7 +623,7 @@ func (s *Session) runPreparedCompaction(
 	compactAgent.MaxOutputTokens = compactionCfg.ModelMaxOutput
 	_, agentProfile := activeProfileCfg(effectiveCfg)
 	compactAgent.CompactionAgentProfile = agentProfile + "/" + CategoryErrand
-	compactAgent.ContextCompactionPercent, compactAgent.CompactionRetentionTokens = rootCompactionChoice(activeCfg)
+	compactAgent.ContextCompactionPercent, compactAgent.CompactionRetentionTokens = effectiveCfg.compactionChoice(activeCfg.ContextCompactionPercent, activeCfg.ContextRetentionTokens)
 	compactAgent.PrepareCompaction = func(source turnloop.CompactionSource) error {
 		var err error
 		revision, err = s.beginRootCompaction(agentID, source)

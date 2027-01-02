@@ -218,6 +218,7 @@ func sweepValues(m *settingspages.Model, f sweepField) []ui.FieldValue {
 // sweepText is text that a field accepts and the general candidates miss.
 var sweepText = map[string][]string{
 	"context-retention-tokens":           {"9000"},
+	"compact-keep":                       {"9000"},
 	"safety-command-rules":               {"sample command: destructive"},
 	"network-proxy-address":              {"127.0.0.1:19"},
 	"network-trusted-certificate-sha256": {sweepFingerprint},
@@ -419,8 +420,8 @@ func TestEverySettingSurvivesARestart(t *testing.T) {
 			s := newSettingsSweep(t)
 			for _, f := range sweepFields(s.open(scope)) {
 				page := s.open(scope)
-				if f.state(page) == nil {
-					continue // an earlier choice replaced this row
+				if state := f.state(page); state == nil || state.Disabled {
+					continue // an earlier choice replaced this row or put it out of use
 				}
 				values := sweepValues(page, f)
 				if len(values) == 0 {
@@ -505,5 +506,85 @@ func TestEverySettingHasAReader(t *testing.T) {
 	}
 	for _, path := range names {
 		t.Errorf("no code reads %s: the choice is saved and has no effect", path)
+	}
+}
+
+// Category sweeps cannot see fields mounted only inside an agent tab. Exercise
+// the actual controls, the preferences wire and both durable layers together.
+func TestSettingsRoleTabsSurviveRestart(t *testing.T) {
+	s := newSettingsSweep(t)
+	roles := []struct {
+		page settingspages.Page
+		id   string
+		read func(setting.App) string
+	}{
+		{settingspages.PageErrand, "errand", func(a setting.App) string { return a.Agents.Categories["errand"].Model }},
+		{settingspages.PageMemory, "memory", func(a setting.App) string { return a.Memory.MemoryCategory.Model }},
+		{settingspages.PageAutoReview, "auto-review", func(a setting.App) string { return a.Safety.AutoPermission.Model }},
+	}
+	open := func(scope setting.Scope, page settingspages.Page, role string) (*settingspages.Model, *ui.Form) {
+		t.Helper()
+		m := s.open(scope)
+		m.SelectPage(page)
+		th := theme.DefaultDark()
+		body := settingspages.NewSurface(th, m)
+		body.ShowAgentPage("role/"+role, "model")
+		host := ui.NewHost(th, body)
+		host.Resize(110, 32)
+		host.Layout()
+		form, ok := host.Component(body.ControlID(settingspages.AgentSettingsFormID)).(*ui.Form)
+		if !ok || form.Bounds().Empty() || form.Field("model") == nil || form.Field("model").Bounds().Empty() || form.Field("model").FieldState().Disabled {
+			t.Fatalf("%s/%s has no visible model picker", scope, page)
+		}
+		if len(m.Edits()) != 0 {
+			t.Fatalf("%s/%s wrote values on open: %v", scope, page, m.Edits())
+		}
+		return m, form
+	}
+	scopes := []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace}
+	for _, scope := range scopes {
+		for _, role := range roles {
+			m, form := open(scope, role.page, role.id)
+			want := string(scope) + "-" + role.id
+			form.SetValueForTest("connection", ui.StringValue("key"))
+			form.SetValueForTest("model", ui.StringValue(want))
+			if got := role.read(m.AppSettings()); got != want {
+				t.Fatalf("%s draft %q, want %q", role.id, got, want)
+			}
+			if err := s.save(m); err != nil {
+				t.Fatalf("%s: %v", want, err)
+			}
+		}
+	}
+	s.stop()
+	s.start()
+	for _, scope := range scopes {
+		for _, role := range roles {
+			m, form := open(scope, role.page, role.id)
+			want := string(scope) + "-" + role.id
+			if got := form.Field("model").FieldState().Value.String(); got != want || role.read(m.AppSettings()) != want {
+				t.Fatalf("%s after restart: picker %q, setting %q", want, got, role.read(m.AppSettings()))
+			}
+		}
+	}
+	for i, role := range roles {
+		m, _ := open(setting.ScopeWorkspace, role.page, role.id)
+		reset, ok := m.PageResetEdits()
+		if !ok {
+			t.Fatalf("%s has no reset", role.id)
+		}
+		result := s.port.PreparePreferencesSave(setting.ScopeWorkspace, reset)()
+		if result.Err != nil || result.RefreshErr != nil {
+			t.Fatalf("reset %s: %v %v", role.id, result.Err, result.RefreshErr)
+		}
+		for j, other := range roles {
+			want := setting.ScopeWorkspace
+			if j <= i {
+				want = setting.ScopeApplication
+			}
+			if got := other.read(s.port.LoadAppSettings()); got != string(want)+"-"+other.id {
+				t.Fatalf("reset %s: %s now %q, want %s", role.id, other.id, got, want)
+			}
+		}
 	}
 }

@@ -1,7 +1,6 @@
 package settingspages
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crude/text/textsearch"
@@ -461,8 +460,8 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "Proxy", Group: "Network", Description: "Choose how Crude reaches the network.", Form: m.buildProxyForm()},
 		{Name: "Certificates", Group: "Network", Description: "Choose which certificates to trust.", Form: m.buildNetworkCertificatesForm(current.Network)},
 		{Name: "Remote access", Group: "Network", Description: "Connect a device.", Form: m.buildRemoteAccessForm(current.Network)},
-		{Name: "Command Safety", Group: "Security", Description: "Choose which commands need approval.", Form: m.buildSafetyForm(current.Safety)},
-		{Name: "Auto Review Policy", Group: "Security", Description: "Set limits for automatic reviews.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
+		{Name: "Command Safety", Group: "AI", Description: "Choose which commands need approval.", Form: m.buildSafetyForm(current.Safety)},
+		{Name: "Auto Review", Group: "AI", Description: "An agent reviews requests for you.", Form: m.buildAutoReviewPolicyForm(current.Safety.AutoPermission)},
 		{Name: "Appearance", Group: "IDE", Description: "Choose colors, text and layout.", Form: appearanceForm(current.Theme, current.UI, m.nerdFont(current.UI.UseNerdFont), m.usageRingField(current.UI), m.agentRailField(current.UI))},
 		{Name: "Editor", Group: "IDE", Description: "Set editing and save preferences.", Form: formModel(
 			ui.SeparatorFieldState("editing", "Editing"),
@@ -496,7 +495,7 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		{Name: "General", Group: "IDE", Description: "Manage updates, chats and attachments.", Form: m.buildGeneralForm(current.UI, current.Updates, current.History)},
 		{Name: "Local History", Group: "IDE", Description: "Choose how long to keep file versions.", Form: m.buildHistoryForm(current.LocalHistory)},
 	}
-	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "Choose models, instructions and tools.", Form: formModel()})
+	m.categories = append(m.categories, Category{Name: "Agents", Group: "AI", Description: "The agents that work for you.", Form: formModel()})
 	m.lspPriorities = lsp.ServerPriorities
 	m.lspLanguages = cloneLSPLanguages(setting.NormalizeLSP(lsp).Languages)
 	m.lspLanguagesBase = cloneLSPLanguages(m.lspLanguages)
@@ -510,6 +509,8 @@ func NewScoped(th *theme.Theme, current setting.App, presets []setting.ProviderP
 		Category{Name: "Notifications", Group: "IDE", Description: "Choose when to get desktop alerts.", Form: m.buildNotificationsForm(current.UI.DesktopNotifications)},
 		Category{Name: "Git", Group: "IDE", Description: "Choose how you and your agents use Git.", Form: m.buildGitForm(current)},
 		Category{Name: "Voice", Group: "AI", Description: "Choose how Crude listens and speaks.", Form: m.buildVoiceForm(current.Voice)},
+		Category{Name: "Errand", Group: "AI", Description: "The agent that does background work for Crude.", Form: formModel(m.errandFields(lsp)...)},
+		Category{Name: "Compaction", Group: "AI", Description: "How Crude makes a long chat short.", Form: m.buildCompactionForm(current.Agents.Compaction)},
 	)
 	for index := range m.categories {
 		m.bindForm(index)
@@ -1751,7 +1752,7 @@ func (m *Model) agentsEnabled() bool {
 	return true
 }
 
-// Memory's job cadence lives here; its agent identity and model live in Agents.
+// What Memory does; its agent and model are on the other tabs of its page.
 func (m *Model) buildMemoryForm(mem setting.Memory) *ui.FormModel {
 	return formModel(
 		ui.SeparatorFieldState("memory-recall", "Use"),
@@ -2057,7 +2058,16 @@ func (m *Model) currentForm() *ui.FormModel {
 	if m == nil || m.selected < 0 || m.selected >= len(m.categories) {
 		return nil
 	}
-	return m.categories[m.selected].Form
+	return m.categories[m.editedCategory()].Form
+}
+
+// editedCategory has the form with the connection on the page: the agent editor
+// on a page about one agent.
+func (m *Model) editedCategory() int {
+	if _, ok := pinnedRole(m.selected); ok {
+		return catAgents
+	}
+	return m.selected
 }
 
 func (m *Model) value(category int, fieldID string) string {
@@ -2104,11 +2114,11 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 		m.syncAnalysisChoice()
 		return
 	}
-	if category == catLSP && strings.HasPrefix(fieldID, "prediction.") {
-		// These four fields share a combined validity contract. Revalidate the
+	if category == catErrandPage && strings.HasPrefix(fieldID, "prediction.") {
+		// These fields share a combined validity contract. Revalidate the
 		// retained siblings after each edit, not only the edited leaf or Save:
 		// correcting the cap/endpoint must remove the old mode/protocol errors.
-		for _, field := range m.categories[catLSP].Form.Fields() {
+		for _, field := range m.categories[catErrandPage].Form.Fields() {
 			if strings.HasPrefix(field.ID, "prediction.") {
 				field.Validate()
 			}
@@ -2142,6 +2152,10 @@ func (m *Model) handleFieldChanged(category int, fieldID string) {
 	}
 	if category == catAppearance && fieldID == "preset" {
 		m.syncAppearanceColors()
+		return
+	}
+	if category == catCompaction {
+		m.syncCompaction()
 		return
 	}
 	if category == catAutoReviewPolicy {
@@ -2443,7 +2457,7 @@ func (m *Model) OpenSelect(fieldID string) tea.Cmd {
 	if fieldID != fieldModel || m.currentForm() == nil {
 		return nil
 	}
-	return m.prefetchModels(m.selected)
+	return m.prefetchModels(m.editedCategory())
 }
 
 // prefetchModels asks the core for the selected account's model list when a
@@ -2597,6 +2611,16 @@ func (m *Model) Edits() []setting.Edit {
 		if m.Scope() == setting.ScopeWorkspace && slices.Equal(edit.Path, []string{"network", "proxy_mode"}) && string(edit.After) == `""` {
 			edit.After = nil // the application's choice, also when it changes later
 		}
+		// A cleared workspace limit selects Auto. Null would restore the
+		// parent's fixed value. Only convert actual edits, never scope changes.
+		if m.Scope() == setting.ScopeWorkspace && len(edit.Path) == 3 && edit.Path[0] == "agents" && edit.Path[1] == "compaction" && string(edit.After) == "null" {
+			switch leaf {
+			case "percent":
+				edit.After = json.RawMessage(strconv.Itoa(setting.AutomaticCompaction))
+			case "keep_tokens":
+				edit.After = json.RawMessage("0")
+			}
+		}
 		filtered = append(filtered, edit)
 	}
 	if m.Scope() == setting.ScopeWorkspace {
@@ -2737,12 +2761,13 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 		if m.workspaceOverridesOwned(catAgents) {
 			return true
 		}
-		if index == catAgents {
-			return bytes.Contains(m.storedOverrides.Memory, []byte(`"memory_category"`)) || bytes.Contains(m.storedOverrides.Safety, []byte(`"auto_permission"`))
-		}
 		return false
+	case catErrandPage:
+		return m.workspaceOverridesOwned(index) || m.storedOverrides.CategoryOverridden("prediction")
+	case catCompaction:
+		return m.workspaceOverridesOwned(index)
 	case catLSP:
-		return m.storedOverrides.CategoryOverridden("lsp") || m.storedOverrides.CategoryOverridden("analysis") || m.workspaceOverridesOwned(index) || m.storedOverrides.CategoryOverridden("prediction")
+		return m.storedOverrides.CategoryOverridden("lsp") || m.storedOverrides.CategoryOverridden("analysis")
 	case catLanguageServers:
 		return m.storedOverrides.CategoryOverridden("lsp")
 	case catAppearance:
@@ -2754,7 +2779,7 @@ func (m *Model) workspaceOverridesPage(index int) bool {
 	case catMemory:
 		return m.storedOverrides.CategoryOverridden("memory")
 	case catAutoReviewPolicy:
-		return m.storedOverrides.CategoryOverridden("safety")
+		return m.workspaceOverridesOwned(index)
 	case catHistory:
 		return m.storedOverrides.CategoryOverridden("local_history")
 	case catTerminal:
@@ -2791,15 +2816,18 @@ func (m *Model) pageOrder() []int {
 
 // IDE settings are first. Within IDE, start with everyday preferences and
 // keep the two language pages next to each other.
-var railGroups = []string{"IDE", "AI", "Security", networkGroupName}
+var railGroups = []string{"IDE", "AI", networkGroupName}
 var idePages = []int{catUI, catAppearance, catEditor, catTerminal, catNotifications, catLSP, catLanguageServers, catGit, catHistory}
 
+// The agents come first, then the ones that Crude runs itself, what agents may
+// do, and what they can use. Voice follows Agents: it is how you talk to them.
+var aiPages = []int{catAccounts, catAgents, catVoice, catErrand, catErrandPage, catMemory, catCompaction, catSafety, catAutoReviewPolicy, catSkills, catMCP, catSources, catAcquisition}
+
 func railPosition(index int) int {
-	if position := slices.Index(idePages, index); position >= 0 {
-		return position
-	}
-	if index == catAgents || index == catVoice {
-		return catMain // Voice follows Agents: it is how you talk to them
+	for _, pages := range [][]int{idePages, aiPages} {
+		if position := slices.Index(pages, index); position >= 0 {
+			return position
+		}
 	}
 	return index
 }
@@ -2834,6 +2862,8 @@ const (
 	catNotifications
 	catGit
 	catVoice
+	catErrandPage // the page; catErrand is the agent
+	catCompaction
 )
 
 // AppSettings returns the values held by the shared form models.
@@ -3000,10 +3030,10 @@ func (m *Model) collectAgents(agents *setting.Agents) {
 	*agents = *m.agents
 	agents.AgentProfiles = setting.CloneAgentProfiles(m.agents.AgentProfiles)
 	agents.Categories = make(map[string]setting.Category)
-	for _, entry := range []struct {
-		index int
-		key   string
-	}{{catMain, "default"}, {catResearcher, "researcher"}, {catCrafter, "crafter"}, {catErrand, "errand"}} {
+	for _, entry := range agentRoles {
+		if entry.index == catMemory || entry.index == catAutoReviewPolicy {
+			continue
+		}
 		category := m.agentCategoryFromForm(m.categories[entry.index].Form, m.agents.Categories[entry.key])
 		agents.Categories[entry.key] = category
 	}
@@ -3023,6 +3053,7 @@ func (m *Model) collectAgents(agents *setting.Agents) {
 		agents.WorkMessages = choice
 	}
 	m.collectErrand(agents)
+	m.collectCompaction(&agents.Compaction)
 }
 
 func (m *Model) agentCategoryFromForm(form *ui.FormModel, category setting.Category) setting.Category {

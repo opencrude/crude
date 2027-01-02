@@ -220,12 +220,11 @@ func TestAgentCatalogEditsBuiltinsAndPreservesCompleteNamedEditors(t *testing.T)
 	}
 }
 
-func TestMemoryAgentLivesInAgentCatalog(t *testing.T) {
+func TestMemoryAgentAppliesOnTheMemoryPage(t *testing.T) {
 	m := New(theme.DefaultDark(), setting.App{}, nil)
 	s := NewSurface(theme.DefaultDark(), m)
-	m.SelectCategory(catAgents)
 	c := s.agents
-	c.begin("role/memory", false)
+	openAgent(s, "role/memory")
 	c.draft.SetValue("agent-instructions", ui.StringValue("Summarize conservatively"))
 	c.draft.SetValue("agent-enabled", ui.StringValue("off"))
 	c.back()
@@ -233,8 +232,9 @@ func TestMemoryAgentLivesInAgentCatalog(t *testing.T) {
 	if got.Instructions != "Summarize conservatively" || got.Enabled == nil || *got.Enabled {
 		t.Fatalf("memory edits were not persisted with Memory settings: %+v", got)
 	}
-	if out := bufferPlain(paintAccountSurface(t, s, 130, 26)); !strings.Contains(out, "Memory Agent · Off") {
-		t.Fatalf("memory agent state missing from catalog: %s", out)
+	// Back leaves the page; it does not close the agent of the page.
+	if c.draft == nil || c.record != "role/memory" {
+		t.Fatal("Back closed the agent of the Memory page")
 	}
 }
 

@@ -113,7 +113,16 @@ func (m *App) newSettingsPage(page settingsui.Page) *settingsui.WorkspaceSetting
 	if page == settingsui.PageAgents || page == "terminal" {
 		m.requestSettingsShellInventory()
 	}
+	m.loadSettingsPage(body)
 	return body
+}
+
+// loadSettingsPage starts the request that a new page needs, such as the models
+// of its agent.
+func (m *App) loadSettingsPage(body *settingsui.WorkspaceSettingsSurface) {
+	if load := body.TakeLoad(); load != nil {
+		m.settings.surfaceCommands = append(m.settings.surfaceCommands, load)
+	}
 }
 
 func (m *App) findSettingsPage(page settingsui.Page) *settingsui.WorkspaceSettingsSurface {
@@ -422,6 +431,7 @@ func (m *App) changeSettingsScope(scope setting.Scope, deferWhileWriting bool) b
 		body.CancelRemoteAccess()
 		body.SetModel(m.newSettingsModel(body.Model().Page()))
 		m.bindSettingsServices(body)
+		m.loadSettingsPage(body)
 		if cmd := body.RestoreRecord(record); cmd != nil {
 			m.settings.surfaceCommands = append(m.settings.surfaceCommands, cmd)
 		}

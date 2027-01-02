@@ -83,6 +83,8 @@ type AgentsConfig struct {
 	ErrandProjectOffers *bool  `json:"errand_project_offers,omitempty"`
 	// Suggestions is the connection for Errand's editor suggestions.
 	Suggestions setting.Suggestion `json:"suggestions"`
+	// Compaction applies to every agent without a choice of its own.
+	Compaction setting.Compaction `json:"compaction,omitzero"`
 }
 
 // DefaultAgentsConfig returns the built-in agent scaffolding. No category
@@ -153,6 +155,7 @@ func (c *Config) providerForAccount(account provider.Account, category CategoryC
 		return nil, fmt.Errorf("account %q connection: %w", account.ID, err)
 	}
 	p.Model = category.Model
+	p.SetCompactionDefault(c.Agents.Compaction.Writer)
 	p.SetInputModalities(category.ModelModalities)
 	p.SetContextWindow(category.ModelContextWindow)
 	p.SetThinkingEffort(category.ThinkingEffort)
@@ -665,7 +668,7 @@ func AgentDefaultsSettings(agents AgentsConfig) setting.Agents {
 	out := setting.Agents{
 		ErrandQuiet: cfg.Agents.ErrandQuiet, ErrandProjectOffers: cfg.Agents.ErrandProjectOffers,
 		ActiveProfile: name, Enabled: cfg.IsMultiAgentEnabled(), MaxConcurrent: cfg.Agents.MaxConcurrent,
-		Categories: make(map[string]setting.Category), AgentProfiles: setting.CloneAgentProfiles(cfg.Agents.AgentProfiles), Shell: cfg.Agents.Shell, MaxWaitMinutes: cfg.Agents.MaxWaitMinutes, WorkMessages: cfg.Agents.WorkMessages, Suggestions: cfg.Agents.Suggestions}
+		Categories: make(map[string]setting.Category), AgentProfiles: setting.CloneAgentProfiles(cfg.Agents.AgentProfiles), Shell: cfg.Agents.Shell, MaxWaitMinutes: cfg.Agents.MaxWaitMinutes, WorkMessages: cfg.Agents.WorkMessages, Suggestions: cfg.Agents.Suggestions, Compaction: cfg.Agents.Compaction.Clone()}
 	for role, cat := range prof.Categories {
 		out.Categories[role] = catConfigToSettings(cat)
 	}
@@ -724,6 +727,7 @@ func ConfigToSettings(cfg *Config) setting.Settings {
 		ErrandQuiet:         cloneBoolPtr(cfg.Agents.ErrandQuiet),
 		ErrandProjectOffers: cloneBoolPtr(cfg.Agents.ErrandProjectOffers),
 		Suggestions:         cfg.Agents.Suggestions,
+		Compaction:          cfg.Agents.Compaction.Clone(),
 	}
 	for k := range activeProf.Categories {
 		agentsSettings.Categories[k] = categoryToSettings(cfg, cfg.CategoryConfig(k))
@@ -813,6 +817,7 @@ func ApplyWorkspaceAgentDefaults(cfg *Config, agents setting.Agents) {
 	cfg.Agents.ErrandProjectOffers = cloneBoolPtr(agents.ErrandProjectOffers)
 	// And the suggestion connection: empty uses Errand's account and model.
 	cfg.Agents.Suggestions = agents.Suggestions
+	cfg.Agents.Compaction = agents.Compaction.Clone()
 	if len(agents.Categories) == 0 && agents.ActiveProfile == "" &&
 		agents.MaxConcurrent == 0 {
 		return

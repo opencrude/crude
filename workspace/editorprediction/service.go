@@ -747,7 +747,7 @@ func (p *Service) ask(ctx context.Context, owner document.Owner, request insight
 			return nil, ctx.Err()
 		}
 		// Provider errors can contain endpoints or headers; show none of it.
-		return nil, errors.New("the suggestion request failed; check the connection in Settings, Agents, Errand")
+		return nil, errors.New("the suggestion request failed; check the connection in Settings, Errand")
 	}
 	if settleErr != nil {
 		return nil, errors.New("suggestion usage could not be recorded")

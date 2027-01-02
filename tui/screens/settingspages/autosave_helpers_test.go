@@ -70,10 +70,10 @@ func openAccounts(s *WorkspaceSettingsSurface) {
 	s.ShowAccounts()
 }
 
-// openAgent shows the Agents page in s and opens one agent, as the shell does
+// openAgent shows the page of one agent in s and opens it, as the shell does
 // when it opens an agent's settings.
 func openAgent(s *WorkspaceSettingsSurface, key string) tea.Cmd {
-	s.model.SelectCategory(catAgents)
+	s.model.SelectPage(RolePage(key))
 	s.syncModel()
-	return s.ShowAgent(key)
+	return s.ShowAgentPage(key, "model")
 }

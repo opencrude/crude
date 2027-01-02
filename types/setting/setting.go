@@ -85,6 +85,8 @@ type Agents struct {
 	// Suggestions is the connection for Errand's editor suggestions. It is
 	// application-wide; each workspace keeps its own mode and hourly cap.
 	Suggestions Suggestion `json:"suggestions"`
+	// Compaction applies to every agent without a choice of its own.
+	Compaction Compaction `json:"compaction,omitzero"`
 }
 
 // The explicit choices of Agents.WorkMessages.

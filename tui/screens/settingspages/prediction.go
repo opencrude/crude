@@ -17,7 +17,7 @@ const (
 
 // predictionFields are the workspace's own suggestion choice: the mode and
 // the hourly cap. They are not an application default or part of analysis
-// Trust; the connection is on Agents, Errand, Suggestions. They only edit a
+// Trust; the connection is on the Suggestions tab. They only edit a
 // draft; turning suggestions on records this workspace's consent on save.
 func (m *Model) predictionFields(cfg setting.WorkspacePrediction) []*ui.FieldState {
 	if m.Scope() != setting.ScopeWorkspace {
@@ -106,13 +106,13 @@ func (m *Model) collectPrediction() setting.WorkspacePrediction {
 	if m.Scope() != setting.ScopeWorkspace {
 		return setting.DefaultWorkspacePrediction()
 	}
-	limit, err := predictionTokenLimit(m.value(catLSP, fieldPredictionLimit))
+	limit, err := predictionTokenLimit(m.value(catErrandPage, fieldPredictionLimit))
 	if err != nil {
 		// Collection cannot return an error. Keep an invalid sentinel rather
 		// than silently repairing the draft; field validation blocks Save.
 		limit = -1
 	}
-	mode := setting.EditorPredictionMode(m.value(catLSP, fieldPredictionMode))
+	mode := setting.EditorPredictionMode(m.value(catErrandPage, fieldPredictionMode))
 	if mode == setting.PredictionOff && limit == setting.DefaultPredictionHourlyTokens && m.layerBase.Prediction.HourlyTokenLimit == 0 {
 		limit = 0 // the offered default is not a stored choice while Off
 	}
@@ -123,7 +123,7 @@ func (m *Model) collectPrediction() setting.WorkspacePrediction {
 // Raw stored choices must never resurrect a root/connection-blocked grant: only
 // the core's effective workspace snapshot can supply this preview.
 func (m *Model) syncPredictionScope() {
-	if m.fieldAt(catLSP, fieldPredictionMode) == nil {
+	if m.fieldAt(catErrandPage, fieldPredictionMode) == nil {
 		return
 	}
 	settings := setting.DefaultWorkspacePrediction()
@@ -132,7 +132,7 @@ func (m *Model) syncPredictionScope() {
 	}
 	fields := m.predictionFields(settings)
 	for i, fresh := range fields {
-		if field := m.fieldAt(catLSP, fresh.ID); field != nil {
+		if field := m.fieldAt(catErrandPage, fresh.ID); field != nil {
 			*field = *fresh
 			// Validators close over this slice: retain mounted sibling identities
 			// rather than a detached copy after the scope transition.

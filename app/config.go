@@ -356,8 +356,8 @@ func ApplyAppSettingsToFileConfig(fc *FileConfig, s setting.App) {
 	}
 	if len(s.Agents.Categories) > 0 || s.Agents.ActiveProfile != "" ||
 		s.Agents.MaxConcurrent > 0 || s.Agents.Shell != "" || s.Agents.MaxWaitMinutes > 0 || s.Agents.WorkMessages != "" ||
-		s.Agents.ErrandQuiet != nil || s.Agents.ErrandProjectOffers != nil || s.Agents.Suggestions != (setting.Suggestion{}) ||
-		fc.Agents != nil && (fc.Agents.ErrandQuiet != nil || fc.Agents.ErrandProjectOffers != nil || fc.Agents.Shell != "" || fc.Agents.MaxWaitMinutes > 0 || fc.Agents.WorkMessages != "" || fc.Agents.Suggestions != (setting.Suggestion{})) {
+		s.Agents.ErrandQuiet != nil || s.Agents.ErrandProjectOffers != nil || s.Agents.Suggestions != (setting.Suggestion{}) || s.Agents.Compaction != (setting.Compaction{}) ||
+		fc.Agents != nil && (fc.Agents.ErrandQuiet != nil || fc.Agents.ErrandProjectOffers != nil || fc.Agents.Shell != "" || fc.Agents.MaxWaitMinutes > 0 || fc.Agents.WorkMessages != "" || fc.Agents.Suggestions != (setting.Suggestion{}) || fc.Agents.Compaction != (setting.Compaction{})) {
 		agents := session.DefaultAgentsConfig()
 		if fc.Agents != nil {
 			agents = session.CloneAgentsConfig(*fc.Agents)

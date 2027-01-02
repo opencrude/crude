@@ -19,7 +19,6 @@ import (
 	"crude/agent/provider"
 	"crude/agent/session"
 	settingsui "crude/tui/screens/settingspages"
-	"crude/tui/ui"
 	"crude/types/setting"
 	"crude/workspace/fileio"
 )
@@ -69,27 +68,12 @@ func (m *predictionSettingsVisualModel) body() *settingsui.WorkspaceSettingsSurf
 	return m.App.activeSettingsPage()
 }
 
-func (m *predictionSettingsVisualModel) form() *ui.Form {
-	body := m.body()
-	if body != nil {
-		for _, child := range body.Children() {
-			if form, ok := child.(*ui.Form); ok {
-				return form
-			}
-		}
-	}
-	return nil
-}
-
 func (m *predictionSettingsVisualModel) focusMode() error {
-	body, form := m.body(), m.form()
-	if body == nil || form == nil {
+	body := m.body()
+	if body == nil || body.ActiveForm() == nil {
 		return fmt.Errorf("prediction preferences lost their mounted native form")
 	}
-	body.FocusForm()
-	if !form.FocusField("prediction.mode") {
-		return fmt.Errorf("native form cannot focus prediction.mode")
-	}
+	body.FocusField("prediction.mode")
 	// Fixture-only category/focus navigation bypasses an input EventResult.
 	// Invalidate its retained frame just as the normal navigation router does;
 	// observing or editing values never repairs presentation on the reader.
@@ -156,16 +140,17 @@ func (m *predictionSettingsVisualModel) Update(msg tea.Msg) (tea.Model, tea.Cmd)
 
 func (m *predictionSettingsVisualModel) observe() (bool, error) {
 	want := predictionSettingsVisualPhases[m.phase]
-	body, form := m.body(), m.form()
-	if body == nil || form == nil || body.Model().Scope() != setting.ScopeWorkspace {
-		return false, fmt.Errorf("lost the mounted Workspace / Code Intelligence page")
+	body := m.body()
+	if body == nil || body.ActiveForm() == nil || body.Model().Scope() != setting.ScopeWorkspace {
+		return false, fmt.Errorf("lost the mounted Workspace / Errand page")
 	}
+	form := body.ActiveForm()
 	model := body.Model()
 	// Preference pages use the category heading, not the collection/editor
 	// breadcrumb returned by PaneTitle (which is intentionally empty here).
 	categories, selected := model.Categories(), model.SelectedCategory()
-	if selected < 0 || selected >= len(categories) || categories[selected].Name != "Code Intelligence" {
-		return false, fmt.Errorf("lost the selected Code Intelligence preference category")
+	if selected < 0 || selected >= len(categories) || categories[selected].Name != "Errand" {
+		return false, fmt.Errorf("lost the selected Errand preference category")
 	}
 	if m.calls.Load() != 0 {
 		return false, fmt.Errorf("preferences caused forbidden provider HTTP calls: %d", m.calls.Load())
@@ -258,7 +243,7 @@ func (m *predictionSettingsVisualModel) observe() (bool, error) {
 		}
 	}
 	paint := ansi.Strip(m.App.View().RenderContent())
-	for _, label := range []string{"Workspace", "Code Intelligence"} {
+	for _, label := range []string{"Workspace", "Errand"} {
 		if !strings.Contains(paint, label) {
 			return false, fmt.Errorf("native frame does not paint literal %q", label)
 		}
@@ -327,7 +312,7 @@ func runPredictionSettingsVisual(t *testing.T, width, height int) {
 	runAppCommand(t, shell.app, resize)
 	// Prepared presentation only: use the production settings opener and
 	// existing category-navigation fixture. No preference value/authority edit.
-	body, _ := shell.app.openSettingsAt(setting.ScopeWorkspace, "code-intelligence", "")
+	body, _ := shell.app.openSettingsAt(setting.ScopeWorkspace, settingsui.PageErrand, "")
 	if body == nil {
 		t.Fatal("fixture could not mount Workspace Settings")
 	}

@@ -168,7 +168,7 @@ func runCustomOnboarding(t *testing.T, apiKey string) {
 	if field := form.Field("model"); field == nil || len(field.FieldState().Options) == 0 {
 		t.Fatal("account model list did not reach the rendered model control")
 	}
-	model.SetValueForTest(model.SelectedCategory(), "model", "startup-model")
+	form.SetValueForTest("model", ui.StringValue("startup-model"))
 	if model.AppSettings().Agents.Categories["default"].Model != "startup-model" {
 		t.Fatal("agent Save did not apply the selected model")
 	}
@@ -191,7 +191,7 @@ func runCustomOnboarding(t *testing.T, apiKey string) {
 	}
 	// The saved Main Agent moves setup on to Errand's model, with the reason
 	// beside the field, and saves nothing for Errand by itself.
-	if !strings.Contains(current.PaneTitle(), "Errand") {
+	if current.Model().Page() != settingsui.PageErrand || !strings.Contains(current.PaneTitle(), "Errand") {
 		t.Fatalf("Main Agent save did not continue to Errand: %q", current.PaneTitle())
 	}
 	frame = settingsHostForTest(app, current)
@@ -202,8 +202,11 @@ func runCustomOnboarding(t *testing.T, apiKey string) {
 	if committed, _ = owner.ReadStartupSettings(t.Context()); committed.Agents.Categories[setting.ErrandRoleID].Model != "" {
 		t.Fatal("opening Errand saved a model")
 	}
-	errandModel := current.Model()
-	errandModel.SetValueForTest(errandModel.SelectedCategory(), "model", "startup-model")
+	// Edit the mounted Model tab, not the Background work form of the page.
+	form.SetValueForTest("model", ui.StringValue("startup-model"))
+	if current.Model().AppSettings().Agents.Categories[setting.ErrandRoleID].Model != "startup-model" {
+		t.Fatal("the Errand model picker did not update its own role")
+	}
 	runAppCommand(t, app, app.settings.drainSurfaceCommands())
 	if committed, _ = owner.ReadStartupSettings(t.Context()); committed.Agents.Categories[setting.ErrandRoleID].Model != "startup-model" {
 		t.Fatal("Errand model was not saved")

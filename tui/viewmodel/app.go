@@ -744,9 +744,9 @@ func (m *App) openApplicationMainAgent() tea.Cmd { return m.openApplicationAgent
 func (m *App) openApplicationAgent(id string) tea.Cmd { return m.openApplicationAgentPage(id, "") }
 
 // openApplicationAgentPage opens one agent's Application settings on the
-// Agents page, on one of its tabs.
+// page that has it, on one of its tabs.
 func (m *App) openApplicationAgentPage(id, page string) tea.Cmd {
-	body, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.PageAgents, "")
+	body, _ := m.openSettingsAt(setting.ScopeApplication, settingsui.RolePage(id), "")
 	if body == nil || body.Unfinished() {
 		return nil
 	}

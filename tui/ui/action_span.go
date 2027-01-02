@@ -46,6 +46,12 @@ type SpanStyle struct {
 	Badge   string
 }
 
+// ChipSpan is the chip of a command on the page, as in the footer. At rest it has
+// no hue; hue shows under the pointer.
+func ChipSpan(hue SemanticColor, tooltip string) SpanStyle {
+	return SpanStyle{Surface: ColorBg, Fill: hue, Pill: true, PadLeft: 1, Tooltip: tooltip}
+}
+
 // ActionSpans mounts controls alongside passive text in a projected strip.
 // The parent decides what fits and places each control once in layout.
 type ActionSpans struct {

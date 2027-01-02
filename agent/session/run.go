@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -1054,7 +1055,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		recoveryState.snapshotTools(archive, active, inFlight)
 		return persistRecoveryBoundary(ctx, supervisor)
 	}
-	ag.ContextCompactionPercent, ag.CompactionRetentionTokens = rootCompactionChoice(activeCfg)
+	ag.ContextCompactionPercent, ag.CompactionRetentionTokens = effectiveCfg.compactionChoice(activeCfg.ContextCompactionPercent, activeCfg.ContextRetentionTokens)
 	// The session's current settings, not the run-start copy, decide each
 	// step's passive settings: the user can change them while this run works.
 	// The compaction connection is rebuilt only when its category changed.
@@ -1364,7 +1365,7 @@ func (s *Session) processTurnOrchestrator(request turnRequest, o *Orchestrator, 
 		ag.CompactionProvider = currentCompactionProvider
 		ag.CompactionMaxOutput = currentCompactionCfg.ModelMaxOutput
 		bindCurrentSettings(current)
-		ag.ContextCompactionPercent, ag.CompactionRetentionTokens = rootCompactionChoice(category)
+		ag.ContextCompactionPercent, ag.CompactionRetentionTokens = current.compactionChoice(category.ContextCompactionPercent, category.ContextRetentionTokens)
 		turnIdentity = conversation.TurnIdentity{
 			ExecutionID: sourceExecutionID,
 			Generation:  turnGeneration, ProviderID: currentProvider.ID,
@@ -2571,7 +2572,11 @@ func inputMessage(message provider.ChatMessage, input provider.UserInput) provid
 	return message
 }
 
-// rootCompactionChoice is the root agent's compaction choice in its category.
-func rootCompactionChoice(category CategoryConfig) (percent, retention int) {
-	return turnloop.CompactionPercentSetting(category.ContextCompactionPercent), turnloop.RetentionSetting(category.ContextRetentionTokens)
+// compactionChoice is when an agent compacts and how much it keeps: its own
+// choice, or else the one for every agent.
+func (c *Config) compactionChoice(percent, keep *int) (int, int) {
+	if c != nil {
+		percent, keep = cmp.Or(percent, c.Agents.Compaction.Percent), cmp.Or(keep, c.Agents.Compaction.KeepTokens)
+	}
+	return turnloop.CompactionPercentSetting(percent), turnloop.RetentionSetting(keep)
 }

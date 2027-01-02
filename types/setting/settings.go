@@ -811,6 +811,7 @@ func CloneApp(s App) App { return cloneAppSettings(s) }
 
 func cloneAgents(src Agents) Agents {
 	out := src
+	out.Compaction = src.Compaction.Clone()
 	if src.ErrandQuiet != nil {
 		out.ErrandQuiet = new(*src.ErrandQuiet)
 	}

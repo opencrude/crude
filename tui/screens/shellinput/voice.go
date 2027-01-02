@@ -101,20 +101,20 @@ func (s *Screen) layoutVoice(ctx ui.LayoutContext, r ui.Rect) {
 	pad, width := ui.ContentInset(r.W, s.tokens.PadLR())
 	x, y := pad+width, r.H-1
 	place := func(label, action, target string, style ui.SpanStyle) bool {
-		w := rendering.VisibleWidth(label)
+		w := rendering.VisibleWidth(label) + 2
 		if x-w < pad+voiceWave(width)+14 {
 			return false // the state needs the room
 		}
 		x -= w
 		s.actions.Place(ctx, ui.Rect{X: x, Y: y, W: w, H: 1}, label, action, target, style)
-		x -= 3
+		x--
 		return true
 	}
 	s.controls = VoiceControls{}
 	if button, ok := voiceButtons[s.action]; ok {
-		style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorAccent, Bold: true, Tooltip: button.tip}
+		style := ui.ChipSpan(ui.ColorAccent, button.tip)
 		if s.action == ActionEndTalk {
-			style.Ink = ui.ColorError
+			style.Fill = ui.ColorError
 		}
 		// All labels take the room of the longest, so the icon never moves.
 		label := button.label + strings.Repeat(" ", max(0, 4-rendering.VisibleWidth(button.label)))
@@ -123,11 +123,11 @@ func (s *Screen) layoutVoice(ctx ui.LayoutContext, r ui.Rect) {
 	}
 	if !s.controls.End {
 		end := voiceButtons[ActionEndTalk]
-		s.controls.End = place(end.icon.Prefix(s.tokens.NerdFont(), end.label), ActionEndTalk, s.voice.Target, ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorError, Tooltip: end.tip})
+		s.controls.End = place(end.icon.Prefix(s.tokens.NerdFont(), end.label), ActionEndTalk, s.voice.Target, ui.ChipSpan(ui.ColorError, end.tip))
 	}
 	if s.voice.Switch != "" {
 		label := ui.ActionIcon{Nerd: "\uf0ec"}.Prefix(s.tokens.NerdFont(), s.voice.Switch)
-		s.controls.Turns = place(label, ActionTurns, s.voice.Target, ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorMuted, Tooltip: s.voice.Switch})
+		s.controls.Turns = place(label, ActionTurns, s.voice.Target, ui.ChipSpan(ui.ColorAccent, s.voice.Switch))
 	}
 	s.controlsX = x
 }

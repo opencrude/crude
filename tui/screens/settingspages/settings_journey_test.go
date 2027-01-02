@@ -38,7 +38,7 @@ func TestEverySettingsPageHasNarrowNavigation(t *testing.T) {
 					if w <= 60 && !strings.Contains(bufferPlain(buf), "Categories") {
 						t.Fatalf("%dx%d no categories on %s:\n%s", w, height, page, bufferPlain(buf))
 					}
-					if form := s.activeForm(); form != nil && len(form.FieldStates()) > 0 {
+					if form := s.ActiveForm(); form != nil && len(form.FieldStates()) > 0 {
 						// A phone taps Find and Back. A desktop uses Ctrl+F and Esc,
 						// so neither link takes room from the page.
 						r := s.findLink.Bounds()
@@ -265,7 +265,7 @@ func TestSettingsFindOpensAdvancedAndFocusesMatch(t *testing.T) {
 		m.SelectPage(tc.page)
 		s := NewSurface(theme.DefaultDark(), m)
 		s.RestoreRecord(tc.record)
-		form := s.activeForm()
+		form := s.ActiveForm()
 		if form == nil || form.Field(tc.id) != nil {
 			t.Fatalf("%s: expected folded settings", tc.page)
 		}

@@ -21,13 +21,13 @@ import (
 func predictionRowsModel(scope setting.Scope, cfg setting.WorkspacePrediction) *Model {
 	m := NewScoped(theme.DefaultDark(), setting.App{}, nil, scope, setting.App{}, setting.WorkspaceOverrides{})
 	m.layerBase.Prediction = cfg
-	m.categories[catLSP].Form = formModel(m.predictionFields(cfg)...)
+	m.categories[catErrandPage].Form = formModel(m.predictionFields(cfg)...)
 	m.collectedBase.Prediction = m.collectPrediction()
 	var baseline setting.App
 	_ = json.Unmarshal(m.preferencesBase, &baseline)
 	baseline.Prediction = m.collectPrediction()
 	m.preferencesBase, _ = json.Marshal(baseline)
-	m.SelectCategory(catLSP)
+	m.SelectCategory(catErrandPage)
 	return m
 }
 
@@ -35,7 +35,7 @@ func TestPredictionNativeRowsAndKeyboard(t *testing.T) {
 	for _, size := range []ui.Size{{W: 160, H: 40}, {W: 80, H: 24}} {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m := predictionRowsModel(setting.ScopeWorkspace, setting.DefaultWorkspacePrediction())
-			form := m.categories[catLSP].Form
+			form := m.categories[catErrandPage].Form
 			mode := form.Field("prediction.mode")
 			if mode.Type != ui.FieldCycle || mode.Style != ui.StyleSegmented || mode.ReadOnly {
 				t.Fatalf("not native segments: %+v", mode)
@@ -87,7 +87,7 @@ func TestPredictionNativeRowsAndKeyboard(t *testing.T) {
 			if got := m.collectPrediction(); got.Mode != setting.PredictionAsk || got.HourlyTokenLimit != setting.DefaultPredictionHourlyTokens {
 				t.Fatal("turning on did not take the offered limit", got)
 			}
-			if !s.form.FocusField("prediction.hourly_token_limit") {
+			if !s.agents.form.FocusField("prediction.hourly_token_limit") {
 				t.Fatal("limit cannot receive focus")
 			}
 			host.MarkLayout()
@@ -103,7 +103,7 @@ func TestPredictionNativeRowsAndKeyboard(t *testing.T) {
 				t.Fatal("native edit was not collected exactly", got)
 			}
 			// Tab left the last row; give the form focus back before the key.
-			s.form.FocusField("prediction.mode")
+			s.agents.form.FocusField("prediction.mode")
 			s.FocusForm()
 			host.MarkLayout()
 			host.Layout()
@@ -137,7 +137,7 @@ func TestPredictionValidationRetainsInvalidDrafts(t *testing.T) {
 			m := predictionRowsModel(setting.ScopeWorkspace, setting.WorkspacePrediction{
 				Mode: setting.PredictionAsk, HourlyTokenLimit: 4200,
 			})
-			form := m.categories[catLSP].Form
+			form := m.categories[catErrandPage].Form
 			form.SetValue(tc.field, ui.StringValue(tc.value))
 			form.ValidateAll()
 			field := form.Field(tc.field)
@@ -154,7 +154,7 @@ func TestPredictionValidationRetainsInvalidDrafts(t *testing.T) {
 
 func TestPredictionSiblingsValidateTogetherWithoutNormalization(t *testing.T) {
 	m := predictionRowsModel(setting.ScopeWorkspace, setting.DefaultWorkspacePrediction())
-	form := m.categories[catLSP].Form
+	form := m.categories[catErrandPage].Form
 	form.SetValue("prediction.hourly_token_limit", ui.StringValue("0"))
 	form.SetValue("prediction.mode", ui.StringValue("type"))
 	form.ValidateAll()
@@ -183,7 +183,7 @@ func TestPredictionApplicationRowsAndScopeBaselines(t *testing.T) {
 	}
 	m := predictionRowsModel(setting.ScopeWorkspace, choice)
 	// Pending workspace edits are not a new scope's authority.
-	m.categories[catLSP].Form.SetValue("prediction.mode", ui.StringValue("off"))
+	m.categories[catErrandPage].Form.SetValue("prediction.mode", ui.StringValue("off"))
 	for _, scope := range []setting.Scope{setting.ScopeApplication, setting.ScopeWorkspace, setting.ScopeApplication, setting.ScopeWorkspace} {
 		// Exercise the new hook explicitly; SetScope integration belongs to
 		// the parent and must have separate real-entry-point coverage.
@@ -200,7 +200,7 @@ func TestPredictionApplicationRowsAndScopeBaselines(t *testing.T) {
 		if err := json.Unmarshal(m.preferencesBase, &baseline); err != nil || baseline.Prediction != want {
 			t.Fatal("preference baseline did not follow scope", scope, err)
 		}
-		for _, field := range m.categories[catLSP].Form.Fields() {
+		for _, field := range m.categories[catErrandPage].Form.Fields() {
 			if field.ReadOnly != (scope == setting.ScopeApplication) || field.Dirty || !field.Initial.Equal(field.Value) ||
 				field.Inherited || field.InheritedFrom != "" {
 				t.Fatalf("scope row/baseline wrong: %s %+v", scope, field)
@@ -210,7 +210,7 @@ func TestPredictionApplicationRowsAndScopeBaselines(t *testing.T) {
 					t.Fatal("application has editable authority or choice metadata", field)
 				}
 				before := field.Value
-				m.categories[catLSP].Form.SetValue(field.ID, ui.StringValue("full"))
+				m.categories[catErrandPage].Form.SetValue(field.ID, ui.StringValue("full"))
 				if !before.Equal(field.Value) {
 					t.Fatal("read-only row accepted an edit")
 				}
@@ -219,7 +219,7 @@ func TestPredictionApplicationRowsAndScopeBaselines(t *testing.T) {
 	}
 	// After replacement the validators must read the mounted siblings, not
 	// detached fields from the most recent predictionFields call.
-	form := m.categories[catLSP].Form
+	form := m.categories[catErrandPage].Form
 	form.SetValue("prediction.hourly_token_limit", ui.StringValue("0"))
 	form.ValidateAll()
 	if len(form.Field("prediction.mode").Errors) == 0 {

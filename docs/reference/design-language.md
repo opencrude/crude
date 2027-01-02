@@ -67,8 +67,10 @@ High Contrast keeps strong blue fills. Marked text keeps its own color.
   area. A title moves up one quarter and its note down one quarter. Center
   an icon beside both with half a row. Only direct shape renderers can
   move text. A cell terminal keeps the same target and a whole baseline.
+- Single actions beside text (Send, Talk, Stop) use `ui.ChipSpan`: a neutral
+  footer chip at rest, with the action color on hover.
 - In consecutive action rows, keep the full hit area and separate the controls
-  with ink instead of touching fills. `Button.SetRowAction` uses a themed icon
+  with muted ink instead of touching fills. `Button.SetRowAction` uses a themed icon
   and word when they fit. `ActionBar` uses the same style for tight wraps.
   A control that has focus or hover can still use its fill.
 - One blank row divides two groups. Use a line only where a blank row cannot do it,

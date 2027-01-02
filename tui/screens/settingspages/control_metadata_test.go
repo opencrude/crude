@@ -35,11 +35,14 @@ func TestNativeCatalogControlMetadataAndRenderedEdit(t *testing.T) {
 	if !strings.Contains(bufferPlain(buf), "Native catalog retained instructions") {
 		t.Fatal("native field edit was not painted")
 	}
-	effect, human, err = s.ControlMetadata(ui.NewID(AgentSettingsFormID, fieldMultiAgent), "form.changed")
+	s.agents.setPage("model")
+	host.MarkLayout()
+	host.Layout()
+	effect, human, err = s.ControlMetadata(ui.NewID(s.ActiveForm().ID(), fieldMultiAgent), "form.changed")
 	if err != nil || effect != control.Authority || !human {
 		t.Fatal("multi-agent ceiling admitted", effect, human, err)
 	}
-	s.agents.begin("role/auto-review", false)
+	openAgent(s, "role/auto-review")
 	effect, human, err = s.ControlMetadata(ui.NewID(AgentSettingsFormID, fieldModel), "form.changed")
 	if err != nil || effect != control.Authority || !human {
 		t.Fatal("reviewer model admitted", effect, human, err)

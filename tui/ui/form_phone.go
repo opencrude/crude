@@ -219,10 +219,14 @@ func (ff *FormField) phoneNumber(width int) bool {
 }
 
 // phoneNumberW is the width of a number's box: room for the digits, the caret
-// and the unit.
+// and the unit, or for the words of an empty box.
 func (ff *FormField) phoneNumberW() int {
-	w := 2*phoneBoxPad + max(4, rendering.VisibleWidth(ff.field.Value.String())+1)
-	if ff.field.Unit != "" {
+	text := ff.field.Value.String()
+	w := 2*phoneBoxPad + max(4, rendering.VisibleWidth(text)+1)
+	if text == "" {
+		w = max(w, 2*phoneBoxPad+rendering.VisibleWidth(ff.field.Placeholder))
+	}
+	if ff.unitShown() {
 		w += 1 + rendering.VisibleWidth(ff.field.Unit)
 	}
 	return w
@@ -252,7 +256,7 @@ func (ff *FormField) layoutPhone(ctx LayoutContext, r Rect) {
 	inner := Rect{X: s.box.X + phoneBoxPad, Y: s.box.Y + 1, W: max(1, s.box.W-2*phoneBoxPad), H: max(1, s.box.H-2)}
 	switch {
 	case ff.control != nil && ff.phoneBoxed():
-		if ff.field.Unit != "" {
+		if ff.unitShown() {
 			inner.W = max(1, inner.W-rendering.VisibleWidth(ff.field.Unit)-1)
 		}
 		ff.control.Layout(ctx, inner)
@@ -388,7 +392,7 @@ func (ff *FormField) paintPhoneBox(buf *surface.CellBuffer, x, y int, box Rect, 
 	}
 	ff.control.SetBackgroundColor(fill)
 	ff.control.Paint(buf, x, y, ctx)
-	if ff.field.Unit != "" {
+	if ff.unitShown() {
 		buf.WriteString(x+box.X+box.W-phoneBoxPad-rendering.VisibleWidth(ff.field.Unit), y+box.Y+1, ff.field.Unit, muted, fill, 0)
 	}
 }

@@ -53,7 +53,7 @@ func TestAutoReviewerSpeedUsesItsOwnSetting(t *testing.T) {
 	surface := NewSurface(theme.DefaultDark(), model)
 	model.SelectCategory(catAgents)
 	catalog := surface.agents
-	catalog.begin("role/auto-review", false)
+	openAgent(surface, "role/auto-review")
 	catalog.draft.SetValue(fieldServiceTier, ui.StringValue("fast"))
 	if !catalog.apply() {
 		t.Fatal("could not apply reviewer settings")
@@ -61,7 +61,7 @@ func TestAutoReviewerSpeedUsesItsOwnSetting(t *testing.T) {
 	if got := model.AppSettings().Safety.AutoPermission.ServiceTier; got != "fast" {
 		t.Fatalf("reviewer speed = %q, want fast", got)
 	}
-	catalog.begin("role/auto-review", false)
+	openAgent(surface, "role/auto-review")
 	if got := catalog.draft.Field(fieldServiceTier).Value.String(); got != "fast" {
 		t.Fatalf("reopened reviewer lost speed: %q", got)
 	}

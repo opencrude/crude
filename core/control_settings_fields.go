@@ -95,6 +95,12 @@ func controlFieldSchema(t reflect.Type, path string) map[string]any {
 		schema["enum"] = []string{"", setting.VoiceTurnsHandsFree, setting.VoiceTurnsPushToTalk}
 	case "voice.agents":
 		schema["enum"] = []string{"", setting.VoiceAgentsSpeak, setting.VoiceAgentsOff}
+	case "agents.compaction.writer":
+		schema["enum"] = []string{"", setting.CompactionNative, setting.CompactionErrand}
+	case "agents.compaction.manual":
+		schema["enum"] = []string{"", setting.CompactionManualAutomatic}
+	case "agents.compaction.prepare", "agents.compaction.errand_after_work", "agents.compaction.work_record":
+		schema["enum"] = []string{"", setting.CompactionPartOff}
 	case "safety.full_access_in":
 		schema["enum"] = []string{"", setting.FullAccessAllChats, setting.FullAccessOneChat}
 	case "git.pull":
@@ -133,7 +139,13 @@ func controlFieldSchema(t reflect.Type, path string) map[string]any {
 	if kind == "integer" && schema["maximum"] == nil {
 		schema["maximum"] = float64(2147483647)
 	}
-	if path == "font.size" {
+	switch path {
+	case "agents.compaction.percent":
+		schema["minimum"], schema["maximum"] = float64(setting.AutomaticCompaction), float64(100)
+	case "agents.compaction.keep_tokens":
+		schema["minimum"], schema["maximum"] = float64(0), float64(setting.MaxContextRetentionTokens)
+		schema["anyOf"] = []map[string]any{{"const": 0}, {"minimum": setting.MinContextRetentionTokens}}
+	case "font.size":
 		schema["minimum"], schema["maximum"] = float64(1), float64(200)
 	}
 	return schema
@@ -183,6 +195,9 @@ func controlValidateField(value any, path string) error {
 		n = v.Float()
 	default:
 		return nil
+	}
+	if path == "agents.compaction.keep_tokens" && n != 0 && n < setting.MinContextRetentionTokens {
+		return fmt.Errorf("%s is below minimum", path)
 	}
 	if min, ok := s["minimum"].(float64); ok && n < min {
 		return fmt.Errorf("%s is below minimum", path)

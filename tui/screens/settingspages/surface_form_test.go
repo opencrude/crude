@@ -169,7 +169,7 @@ func TestSettingsCategories_AllFormsPopulateFields(t *testing.T) {
 
 	for i, category := range model.categories {
 		model.SelectCategory(i)
-		surface.refreshForm()
+		surface.syncModel()
 		host.MarkLayout()
 		host.Layout()
 
@@ -196,6 +196,13 @@ func TestSettingsCategories_AllFormsPopulateFields(t *testing.T) {
 		if len(wantFields) == 0 {
 			t.Fatalf("category %q model has zero fields — fixture broken", category.Name)
 		}
+		form := surface.form
+		if own, ok := pinnedRole(i); ok {
+			form = surface.agents.form
+			if own.tab == "" {
+				surface.agents.setPage("tools")
+			}
+		}
 		for _, field := range wantFields {
 			if i == catNetworkRemoteAccess && (field.ID == fieldRemoteCertificateID || field.ID == fieldRemoteCertificate || field.ID == fieldRemoteKey) {
 				if surface.form.Field(field.ID) != nil {
@@ -204,9 +211,9 @@ func TestSettingsCategories_AllFormsPopulateFields(t *testing.T) {
 				continue
 			}
 			if field.IsSection() && !field.Expanded {
-				surface.form.ToggleSection(field.ID)
+				form.ToggleSection(field.ID)
 			}
-			ff := surface.form.Field(field.ID)
+			ff := form.Field(field.ID)
 			if ff == nil {
 				t.Fatalf("category %q: form missing field %q after SelectCategory", category.Name, field.ID)
 			}

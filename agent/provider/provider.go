@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"crude/internal/logger"
 	"crude/internal/network"
@@ -79,6 +80,8 @@ type Provider struct {
 	binding          *accountBinding
 	sessionID        string
 	sessionOnce      sync.Once
+
+	compactionDefault atomic.Pointer[string] // see SetCompactionDefault
 }
 
 // StandardInfo describes a registered protocol for display purposes.

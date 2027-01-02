@@ -31,15 +31,19 @@ const (
 	PageGit           Page = "git"
 	PageProxy         Page = "proxy"
 	PageVoice         Page = "voice"
+	PageErrand        Page = "errand"
+	PageMemory        Page = "memory"
+	PageAutoReview    Page = "auto-review"
+	PageCompaction    Page = "compaction"
 )
 
 var pages = [...]Page{
 	catUI: PageGeneral, catAppearance: "appearance", catEditor: "editor",
 	catTerminal: "terminal", catNotifications: "notifications", catHistory: "local-history", catGit: PageGit,
-	catAccounts: PageAccounts, catAgents: PageAgents, catMemory: "memory",
+	catAccounts: PageAccounts, catAgents: PageAgents, catMemory: PageMemory, catErrandPage: PageErrand, catCompaction: PageCompaction,
 	catNetworkConnection: PageConnection, catNetworkProxy: PageProxy,
 	catNetworkCertificates: "certificates", catNetworkRemoteAccess: PageRemoteAccess,
-	catSafety: "safety", catAutoReviewPolicy: "auto-review", catLSP: "code-intelligence",
+	catSafety: "safety", catAutoReviewPolicy: PageAutoReview, catLSP: "code-intelligence",
 	catLanguageServers: PageLanguageTools, catSkills: PageSkills, catMCP: PageMCP,
 	catSources: PageSources, catAcquisition: PageAcquisition, catVoice: PageVoice,
 }
@@ -68,13 +72,15 @@ var pageIcons = map[Page]string{
 	PageGit:             ui.BranchIcon.Nerd,    // branch, same as the rail
 	PageAccounts:        ui.PersonIcon.Nerd,    // user
 	PageAgents:          ui.AgentIcon.Nerd,     // robot, same as the rail
-	"memory":            ui.MemoryIcon.Nerd,    // book
+	PageErrand:          ui.ErrandIcon.Nerd,    // same as the rail
+	PageMemory:          ui.MemoryIcon.Nerd,    // book
+	PageCompaction:      "\uf066",              // nf-fa-compress, as on a chat that compacts
 	PageSkills:          ui.SkillsIcon.Nerd,    // wand
 	PageMCP:             ui.MCPIcon.Nerd,       // plug
 	PageSources:         ui.DatabaseIcon.Nerd,  // database
 	PageAcquisition:     "\uf019",              // download
 	"safety":            "\uf132",              // shield
-	"auto-review":       "\uf0e3",              // gavel
+	PageAutoReview:      "\uf0e3",              // gavel
 	PageConnection:      "\uf0ac",              // globe
 	PageProxy:           "\uf0ec",              // exchange
 	"certificates":      "\uf0a3",              // certificate
@@ -127,7 +133,7 @@ func (m *Model) Page() Page {
 
 // NavigationItems projects category navigation for the shell sidebar. Each
 // page carries the text of every field it shows, so the sidebar search finds
-// a page by any of its settings. The Agents page also shows the agent roles.
+// a page by any of its settings. The pages of agents also find their model fields.
 func (m *Model) NavigationItems() []ui.ListItem {
 	items := m.CategoryItems()
 	for i := range items {
@@ -144,11 +150,22 @@ func (m *Model) NavigationItems() []ui.ListItem {
 		if _, ok := m.categorySearch[index]; !ok {
 			var text strings.Builder
 			text.WriteString(m.categorySearchText(index, m.categories[index]))
-			if index == catAgents {
-				for _, role := range []int{catMain, catResearcher, catCrafter, catErrand} {
-					text.WriteByte(' ')
-					text.WriteString(m.categorySearchText(role, m.categories[role]))
+			for _, role := range agentRoles {
+				if role.page != index {
+					continue
 				}
+				category := m.categories[role.index]
+				if role.page != catAgents {
+					base := m.agents.Categories[role.key]
+					if role.index == catMemory {
+						base = m.memoryAgent
+					}
+					category.Form = m.roleForm(role.index, base)
+				}
+				text.WriteByte(' ')
+				text.WriteString(role.label)
+				text.WriteByte(' ')
+				text.WriteString(m.categorySearchText(role.index, category))
 			}
 			m.categorySearch[index] = text.String()
 		}
@@ -168,6 +185,9 @@ func (s *WorkspaceSettingsSurface) Record() string {
 	case s.capabilitiesOpen() && (s.capCatalog.detail || s.capCatalog.edit != ""):
 		return s.capCatalog.id
 	case s.agentsOpen() && s.agents.draft != nil && s.agents.id != "":
+		if _, own := s.agents.pinned(); own {
+			return "" // the page itself
+		}
 		return s.agents.record
 	case s.accountsOpen() && s.model.accountEditor != nil:
 		return s.model.accountEditor.draft.ID
@@ -234,6 +254,9 @@ func (s *WorkspaceSettingsSurface) RestorePlace(record, section string) tea.Cmd 
 			return s.HistoryBack()
 		}
 		if s.agentsOpen() {
+			if roleHasPage(record) {
+				return nil
+			}
 			if id, named := strings.CutPrefix(record, "profile/"); named {
 				if _, exists := s.model.agents.AgentProfiles[id]; !exists {
 					return nil
@@ -247,6 +270,7 @@ func (s *WorkspaceSettingsSurface) RestorePlace(record, section string) tea.Cmd 
 		s.agents.setPage(section)
 		s.agents.form.FocusFirst()
 		s.FocusForm()
+		return s.agents.loadModels()
 	}
 	return nil
 }
@@ -266,6 +290,9 @@ func (s *WorkspaceSettingsSurface) RestoreRecord(id string) tea.Cmd {
 			return s.openAccountEditor(false, "").Cmd
 		}
 	case PageAgents:
+		if roleHasPage(id) {
+			return nil // saved before the agent had a page of its own
+		}
 		return s.ShowAgent(id)
 	case PageMCP, PageSkills:
 		kind := capability.KindMCP
@@ -326,6 +353,19 @@ func (s *WorkspaceSettingsSurface) navigatePage(page Page, record string) ui.Eve
 
 // FocusField moves focus to an exact preference field on the current page.
 func (s *WorkspaceSettingsSurface) FocusField(id string) {
+	if own, ok := s.agents.pinned(); ok {
+		if s.agents.pageForm().Field(id) == nil {
+			return
+		}
+		tab := rolePageTab
+		if own.tab == "" {
+			tab = "tools"
+		}
+		s.agents.setPage(tab)
+		s.agents.form.FocusField(id)
+		s.FocusForm()
+		return
+	}
 	if s.form.FocusField(id) {
 		s.FocusForm()
 	}
@@ -336,7 +376,7 @@ func (s *WorkspaceSettingsSurface) FocusField(id string) {
 // open editor and no value to correct. A save result still settles only the
 // page that started it.
 func (s *WorkspaceSettingsSurface) RefreshCleanPreferences(application, effective setting.App, overrides setting.WorkspaceOverrides) bool {
-	if s.model.Saving() || s.Busy() || s.editorOpen() || !s.formPageOpen() || s.model.selected == catNetworkRemoteAccess ||
+	if s.model.Saving() || s.Busy() || s.editorOpen() || !s.formPageOpen() && !s.rolePageOpen() || s.model.selected == catNetworkRemoteAccess ||
 		s.model.unsavableReason() != "" || s.model.SaveDue() {
 		return false
 	}

@@ -33,7 +33,7 @@ func openErrandSuggestions(settings setting.App) (*Model, *WorkspaceSettingsSurf
 	m := New(th, settings, nil)
 	s := NewSurface(th, m)
 	m.SelectCategory(catAgents)
-	cmd := s.agents.begin("role/errand", false)
+	cmd := openAgent(s, "role/errand")
 	s.agents.HandleAction(ui.EventContext{}, ui.Action{ID: "tabs.enter", Payload: "suggestions"})
 	return m, s, cmd
 }
@@ -141,7 +141,7 @@ func TestErrandSuggestionsFetchesModelsAndShowsTheAccountError(t *testing.T) {
 		t.Fatalf("Suggestions Model did not recover with the account's result: options=%+v, selected=%q, loading=%t, errors=%v",
 			field.Options, field.Value.String(), field.Loading, field.Errors)
 	}
-	if cmd := s.agents.begin("role/errand", false); cmd != nil {
+	if cmd := openAgent(s, "role/errand"); cmd != nil {
 		// The Model tab may still fetch Errand's separate account. The
 		// Suggestions model list already arrived and must not fetch again.
 		if _, found := findAccountModelsRequest(cmd, "separate"); found {

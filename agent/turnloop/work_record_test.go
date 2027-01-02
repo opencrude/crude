@@ -242,6 +242,14 @@ func TestCheckpointCarriesWorkRecordAndRepositoryState(t *testing.T) {
 		t.Fatalf("the next request did not carry the work record:\n%s", sent)
 	}
 
+	a.NoWorkRecord, reads = true, 0
+	if plain, err := a.Compact(t.Context(), workHistory("astra-model"), "system", nil); err != nil {
+		t.Fatal(err)
+	} else if _, found := workRecordIn(plain.Messages); found || reads != 0 {
+		t.Fatalf("the work record is off, but the checkpoint has it (repository reads %d)", reads)
+	}
+	a.NoWorkRecord = false
+
 	// A later checkpoint keeps the earlier work and adds the new.
 	next := append(append([]provider.ChatMessage(nil), result.Messages...),
 		workReply("opus-model", workCall("n1", "edit_file", map[string]any{"path": "tui/tabs.go", "old_string": "a", "new_string": "b"})),

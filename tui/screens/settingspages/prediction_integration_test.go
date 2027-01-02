@@ -23,11 +23,11 @@ func TestPredictionProductNativeEntryAndAuthority(t *testing.T) {
 		t.Run(fmt.Sprint(size), func(t *testing.T) {
 			m := NewScoped(theme.DefaultDark(), setting.App{}, nil,
 				setting.ScopeWorkspace, setting.App{}, setting.WorkspaceOverrides{})
-			m.SelectCategory(catLSP)
-			form := m.categories[catLSP].Form
+			m.SelectCategory(catErrandPage)
+			form := m.categories[catErrandPage].Form
 			for _, id := range []string{"prediction.mode", "prediction.hourly_token_limit"} {
 				if form.Field(id) == nil {
-					t.Fatal("Code Intelligence omitted the native prediction preference", id)
+					t.Fatal("Errand omitted the native prediction preference", id)
 				}
 			}
 			s := NewSurface(theme.DefaultDark(), m)
@@ -36,8 +36,8 @@ func TestPredictionProductNativeEntryAndAuthority(t *testing.T) {
 			host.Resize(size.W, size.H)
 			host.Layout()
 			s.FocusForm()
-			if !s.form.FocusField("prediction.mode") {
-				t.Fatal("native Code Intelligence cannot focus the prediction row")
+			if !s.agents.form.FocusField("prediction.mode") {
+				t.Fatal("the Errand page cannot focus the prediction row")
 			}
 			host.MarkLayout()
 			host.Layout()
@@ -46,12 +46,12 @@ func TestPredictionProductNativeEntryAndAuthority(t *testing.T) {
 				t.Fatal("real form key did not collect the offered hourly limit", got)
 			}
 			// A deliberately zero limit must still refuse Save through the real surface.
-			m.SetValueForTest(catLSP, "prediction.hourly_token_limit", "0")
+			m.SetValueForTest(catErrandPage, "prediction.hourly_token_limit", "0")
 			if _, ok := m.PrepareSave(); ok ||
 				m.Saving() || m.SaveError() == "" {
 				t.Fatal("native Save admitted an enabled prediction with no explicit cap")
 			}
-			m.SetValueForTest(catLSP, "prediction.hourly_token_limit", "4200")
+			m.SetValueForTest(catErrandPage, "prediction.hourly_token_limit", "4200")
 			form.ValidateAll()
 			if form.AnyErrors() {
 				t.Fatal("correcting the native cap left a validation error")
@@ -63,7 +63,11 @@ func TestPredictionProductNativeEntryAndAuthority(t *testing.T) {
 				t.Fatal("native scrolled prediction row was not painted", bufferPlain(buf))
 			}
 			for _, id := range []string{"prediction.mode", "prediction.hourly_token_limit"} {
-				component := ui.NewID(WorkspaceSettingsFormID, id)
+				active := s.ActiveForm()
+				if host.Component(active.ID()) != active || active.Field(id) == nil || active.Field(id).FieldState() != form.Field(id) {
+					t.Fatalf("the mounted form lost %s", id)
+				}
+				component := active.Field(id).ID()
 				if _, path := s.controlField(component); path != id {
 					t.Fatal("prediction row has no exact canonical control path", id, path)
 				}
@@ -113,7 +117,7 @@ func TestPredictionProductApplicationAndScopeCannotCarryConsent(t *testing.T) {
 func TestPredictionNativeCorrectionRevalidatesRetainedSiblingFields(t *testing.T) {
 	m := NewScoped(theme.DefaultDark(), setting.App{}, nil,
 		setting.ScopeWorkspace, setting.App{}, setting.WorkspaceOverrides{})
-	form := m.categories[catLSP].Form
+	form := m.categories[catErrandPage].Form
 	form.SetValue(fieldPredictionLimit, ui.StringValue("0"))
 	form.SetValue(fieldPredictionMode, ui.StringValue("ask"))
 	if !form.AnyErrors() {
@@ -134,31 +138,31 @@ func TestPredictionProductResetOwnsConsentButPreservesNeighbors(t *testing.T) {
 	}
 	m := NewScoped(theme.DefaultDark(), setting.MergeAppWorkspace(app, stored), nil,
 		setting.ScopeWorkspace, app, stored)
-	m.SelectCategory(catLSP)
+	m.SelectCategory(catErrandPage)
 	m.SetValueForTest(catEditor, "tab-size", "7")
 	edits, ok := m.PageResetEdits()
 	if !ok {
-		t.Fatal("Code Intelligence reset unavailable")
+		t.Fatal("Errand reset unavailable")
 	}
 	nextStored := applyResetToOverrides(t, stored, edits)
-	if len(nextStored.Prediction) != 0 || string(nextStored.LSP) != `{"languages":{"go":{"enabled":false}}}` {
-		t.Fatal("reset retained prediction consent or consumed the server inventory", nextStored)
+	if len(nextStored.Prediction) != 0 || string(nextStored.LSP) != string(stored.LSP) {
+		t.Fatal("reset retained prediction consent or consumed Code Intelligence", nextStored)
 	}
-	next := m.SectionResetModel(app, setting.MergeAppWorkspace(app, nextStored), nextStored, catLSP)
+	next := m.SectionResetModel(app, setting.MergeAppWorkspace(app, nextStored), nextStored, catErrandPage)
 	if next.AppSettings().Prediction != setting.DefaultWorkspacePrediction() || next.AppSettings().Editor.TabSize != 7 {
 		t.Fatal("reset revived consent or consumed an unrelated private draft")
 	}
 	for _, edit := range next.Edits() {
 		if edit.Path[0] == "prediction" || edit.Path[0] == "lsp" {
-			t.Fatal("rebased reset replayed the old Code Intelligence draft", edit)
+			t.Fatal("rebased reset replayed the old Errand draft", edit)
 		}
 	}
 	appModel := NewScoped(theme.DefaultDark(), app, nil, setting.ScopeApplication, app, stored)
-	if !appModel.workspaceOverridesPage(catLSP) {
-		t.Fatal("prediction workspace choices are absent from the Code Intelligence marker")
+	if !appModel.workspaceOverridesPage(catErrandPage) {
+		t.Fatal("prediction workspace choices are absent from the Errand marker")
 	}
 	for _, term := range []string{"Errand suggestions", "prediction.mode", "Hourly limit"} {
-		if !slices.Contains(searchPages(m, term), catLSP) {
+		if !slices.Contains(searchPages(m, term), catErrandPage) {
 			t.Fatal("prediction preference was undiscoverable in settings search", term)
 		}
 	}

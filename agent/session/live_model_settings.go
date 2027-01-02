@@ -31,7 +31,12 @@ func (s *Session) bindLiveModelSettings(a *turnloop.Agent, initial *Config, curr
 	a.LiveSettings = func() turnloop.LiveSettings {
 		cfg, role := current()
 		live := turnloop.LiveSettings{MaxOutputTokens: a.MaxOutputTokens, CompactionProvider: source, CompactionMaxOutput: errand.ModelMaxOutput}
-		live.CompactionPercent, live.RetentionTokens = rootCompactionChoice(role)
+		live.CompactionPercent, live.RetentionTokens = cfg.compactionChoice(role.ContextCompactionPercent, role.ContextRetentionTokens)
+		policy := cfg.Agents.Compaction
+		live.CompactionWriter = policy.Writer
+		live.NoPreparation = policy.Prepare == setting.CompactionPartOff
+		live.NoWorkRecord = policy.WorkRecord == setting.CompactionPartOff
+		live.ManualFollowsWriter = policy.Manual == setting.CompactionManualAutomatic
 		if role.Model == a.Model && role.AccountID == a.Provider.AccountID {
 			live.MaxOutputTokens = role.ModelMaxOutput
 		}

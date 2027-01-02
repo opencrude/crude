@@ -38,7 +38,7 @@ func TestSettingsCategoriesKeepCapabilitiesInOneAIGroup(t *testing.T) {
 			}
 			// Accounts belong to the application; the page is the same in
 			// either scope.
-			want := []string{"Accounts", "Agents", "Voice", "Memory", "Skills", "MCP", "Sources", "Installs"}
+			want := []string{"Accounts", "Agents", "Voice", "Errand", "Memory", "Compaction", "Command Safety", "Auto Review", "Skills", "MCP", "Sources", "Installs"}
 			if !reflect.DeepEqual(ai, want) {
 				t.Fatalf("scope %s AI category order = %v, want %v", scope, ai, want)
 			}
@@ -157,7 +157,7 @@ func TestSafetyAutoPermissionDefaultsAndRoundTrip(t *testing.T) {
 	root := NewSurface(th, m)
 	m.SelectCategory(catAgents)
 	c := root.agents
-	c.begin("role/auto-review", false)
+	openAgent(root, "role/auto-review")
 	if got := c.draft.Field("agent-enabled").Value.String(); got != "off" {
 		t.Fatalf("default enabled = %q, want off", got)
 	}
@@ -214,7 +214,7 @@ func TestSafetyAutoPermissionProviderAndModelPickerAreExplicit(t *testing.T) {
 
 	root := NewSurface(th, m)
 	m.SelectCategory(catAgents)
-	root.agents.begin("role/auto-review", false)
+	openAgent(root, "role/auto-review")
 	m.SetValueForTest(catAgents, fieldConnection, "review")
 	if got := m.ValueForTest(catAgents, fieldModel); got != "" {
 		t.Fatalf("provider switch selected model %q; reviewer must stay explicitly unconfigured", got)

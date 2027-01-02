@@ -42,7 +42,7 @@ func (m *Model) collectLSP(cfg *setting.LSP) {
 		CompletionDelayMS:  &delay,
 		CompletionAccept:   m.value(catLSP, "completion-accept"),
 		ProjectCheck:       m.value(catLSP, "project-check"),
-		AskErrand:          m.value(catLSP, fieldErrandLooks),
+		AskErrand:          m.value(catErrandPage, fieldErrandLooks),
 		MinSeverity:        m.value(catLSP, "min-severity"),
 		UpdateDebounceMS:   parseOpt(m.value(catLSP, "debounce"), 300),
 		Languages:          cloneLSPLanguages(m.lspLanguages),
@@ -109,7 +109,7 @@ func (m *Model) buildLSPForm(lsp setting.LSP) *ui.FormModel {
 		lspNumberField("server-threads", "Threads per tool", "threads", lsp.ServerThreads, 64, "How many processor threads a tool can use, if the tool supports it."),
 		lspNumberField("server-memory", "Memory per tool", "MiB", lsp.ServerMemoryMB, 65536, "For Go and TypeScript. A tool can use a little more."),
 	}
-	return formModel(append(fields, m.errandFields(lsp)...)...)
+	return formModel(fields...)
 }
 
 // lspServerSummary states how many servers are enabled, e.g. "178 of 179 on".

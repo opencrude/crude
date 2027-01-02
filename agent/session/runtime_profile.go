@@ -356,6 +356,7 @@ func copyConfig(src *Config) *Config {
 
 	agents := src.Agents
 	agents.ErrandQuiet = cloneBoolPtr(src.Agents.ErrandQuiet)
+	agents.Compaction = src.Agents.Compaction.Clone()
 	agents.ErrandProjectOffers = cloneBoolPtr(src.Agents.ErrandProjectOffers)
 	if src.Agents.Profiles != nil {
 		agents.Profiles = make(map[string]ProfileConfig, len(src.Agents.Profiles))

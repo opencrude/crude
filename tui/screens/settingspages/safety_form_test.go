@@ -42,21 +42,9 @@ func TestSecurityPagesKeepReviewerIdentityAndPolicyIndependent(t *testing.T) {
 		},
 	}, nil)
 	for _, page := range []int{catSafety, catAutoReviewPolicy} {
-		if m.categories[page].Group != "Security" {
-			t.Fatalf("%q is outside the Security category group", m.categories[page].Name)
+		if m.categories[page].Group != "AI" {
+			t.Fatalf("%q is outside the AI category group", m.categories[page].Name)
 		}
-	}
-	securityPages := 0
-	for _, category := range m.categories {
-		if category.Group == "Security" {
-			securityPages++
-			if category.Name == "Protections" {
-				t.Fatal("non-interactive Protections page returned to the settings rail")
-			}
-		}
-	}
-	if securityPages != 2 {
-		t.Fatalf("Security has %d pages, want Command Safety and Auto Review Policy", securityPages)
 	}
 	if m.categories[catSafety].Form.Field(fieldAutoPermDenyMode) != nil || m.categories[catAutoReviewPolicy].Form.Field(fieldSafetyRules) != nil {
 		t.Fatal("Command Safety and Auto Review Policy are duplicated rather than separate")
@@ -74,7 +62,7 @@ func TestSecurityPagesKeepReviewerIdentityAndPolicyIndependent(t *testing.T) {
 	m.SetValueForTest(catSafety, fieldSafetyConfirmAt, "destructive")
 	s := NewSurface(theme.DefaultDark(), m)
 	m.SelectCategory(catAgents)
-	s.agents.begin("role/auto-review", false)
+	openAgent(s, "role/auto-review")
 	if s.agents.draft.Field("agent-tool-mode") != nil || s.agents.draft.Field("agent-description") == nil || !s.agents.draft.Field("agent-description").ReadOnly {
 		t.Fatal("Auto Review Agent must show purpose but cannot execute/configure tools")
 	}
@@ -92,28 +80,16 @@ func TestSecurityPagesKeepReviewerIdentityAndPolicyIndependent(t *testing.T) {
 	}
 	got := m.AppSettings().Safety
 	if got.ConfirmAt != "destructive" || got.AutoPermission.Model != "review-v2" || got.AutoPermission.Instructions != "Never send builds" || got.AutoPermission.DenyMode != "deny" || got.AutoPermission.UnresolvedMode != "deny" {
-		t.Fatalf("one Security page erased another's draft: %+v", got)
+		t.Fatalf("one page of the safety settings erased another's draft: %+v", got)
 	}
-	// The two pages share safety.auto_permission. Each page reset removes only
-	// what that page edits: the policy page never clears the reviewer
-	// identity, and the workspace agent catalog never clears the policy.
+	// The Auto Review page edits the reviewer and its policy, so its reset
+	// removes both. The Agents page has neither.
 	policyPage, _ := pageOwnershipFor(catAutoReviewPolicy, setting.ScopeApplication)
 	agents, _ := pageOwnershipFor(catAgents, setting.ScopeWorkspace)
-	for _, field := range []string{"enabled", "account_id", "model", "provider", "instructions"} {
-		path := []string{"safety", "auto_permission", field}
-		if policyPage.owns(path) || !agents.owns(path) {
-			t.Fatalf("reviewer identity %s belongs to Agents, not the policy page", field)
-		}
-	}
-	for _, field := range []string{"deny_mode", "unresolved_mode", "timeout_seconds"} {
+	for _, field := range []string{"enabled", "account_id", "model", "provider", "instructions", "deny_mode", "timeout_seconds"} {
 		path := []string{"safety", "auto_permission", field}
 		if !policyPage.owns(path) || agents.owns(path) {
-			t.Fatalf("policy %s belongs to Auto Review Policy, not Agents", field)
-		}
-	}
-	for _, edit := range policyPage.resetEdits() {
-		if agents.owns(edit.Path) {
-			t.Fatalf("policy reset removes reviewer identity %v", edit.Path)
+			t.Fatalf("%s belongs to Auto Review, not Agents", field)
 		}
 	}
 }
@@ -123,7 +99,7 @@ func TestAutoReviewerRejectsNonsensicalRecoveryBounds(t *testing.T) {
 	s := NewSurface(theme.DefaultDark(), m)
 	m.SelectCategory(catAgents)
 	c := s.agents
-	c.begin("role/auto-review", false)
+	openAgent(s, "role/auto-review")
 	c.draft.SetValue(fieldAutoPermOutputTokens, ui.StringValue("512"))
 	c.draft.SetValue(fieldAutoPermRetries, ui.StringValue("2"))
 	c.draft.SetValue(fieldAutoPermGrowth, ui.StringValue(setting.AutoPermissionGrowth4x))
@@ -141,7 +117,7 @@ func TestAutoReviewerCannotEnableWithoutExplicitConnectionOrBypassRestrictionsCa
 	s := NewSurface(theme.DefaultDark(), m)
 	m.SelectCategory(catAgents)
 	c := s.agents
-	c.begin("role/auto-review", false)
+	openAgent(s, "role/auto-review")
 	c.draft.SetValue("agent-enabled", ui.StringValue("on"))
 	if c.apply() || c.draft == nil || len(c.draft.Field(fieldConnection).Errors) == 0 {
 		t.Fatal("unconfigured reviewer was enabled without an explicit account/model")

@@ -299,3 +299,22 @@ func TestSettingsGetLargeProfileIsSearchableAndBounded(t *testing.T) {
 		t.Fatalf("paged %d of 160 model choices", seen)
 	}
 }
+
+func TestCompactionBoundsAndAuthority(t *testing.T) {
+	for _, tc := range []struct {
+		path      string
+		good, bad int
+	}{{"percent", setting.AutomaticCompaction, 101}, {"keep_tokens", 0, 999}, {"keep_tokens", setting.MinContextRetentionTokens, setting.MaxContextRetentionTokens + 1}} {
+		path := "agents.compaction." + tc.path
+		if !control.SettingsAuthority(path) {
+			t.Fatalf("unexpected authority for %s", path)
+		}
+		var app setting.App
+		for _, n := range []int{tc.good, tc.bad} {
+			app.Agents.Compaction = setting.Compaction{Percent: &n, KeepTokens: &n}
+			if err := controlValidateField(app, path); (err == nil) != (n == tc.good) {
+				t.Errorf("%s=%d: %v", path, n, err)
+			}
+		}
+	}
+}

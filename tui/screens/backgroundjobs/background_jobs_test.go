@@ -287,37 +287,42 @@ func BenchmarkBackgroundJobsAnimationPaint(b *testing.B) {
 }
 
 func TestStackedActionsKeepTheirSpaceAndTarget(t *testing.T) {
-	for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
-		th.Tree.Config.UseNerdFont = new(true)
-		th.Shapes = theme.RasterCurves
-		s := New(th)
-		now := time.Now()
-		s.SetJobs([]Job{{Handle: "first", Command: "first build", Status: "running", StartedAt: now}, {Handle: "second", Command: "second build", Status: "running", StartedAt: now.Add(time.Second)}}, now)
-		host := ui.NewHost(th, s)
-		host.Resize(128, 8)
-		buf := surface.NewCellBuffer(128, 8)
-		host.Paint(buf)
-		for y := 1; y <= 2; y++ {
-			for _, control := range []struct {
-				x, w   int
-				icon   ui.ActionIcon
-				action string
-			}{{s.columns.outputX, s.columns.outputW, ui.TerminalIcon, ActionOutput}, {s.columns.terminateX, s.columns.terminateW, ui.StopIcon, ActionTerminate}} {
-				found := false
-				for x := control.x; x < control.x+control.w; x++ {
-					at := buf.Get(x, y)
-					if !at.BG.Equal(s.tokens.Color(ui.ColorBg)) {
-						t.Fatalf("rows touch at %d,%d", x, y)
+	for _, icons := range []bool{false, true} {
+		for _, th := range []*theme.Theme{theme.DefaultDark(), theme.DefaultLight()} {
+			th.Tree.Config.UseNerdFont = new(icons)
+			th.Shapes = theme.RasterCurves
+			s := New(th)
+			now := time.Now()
+			s.SetJobs([]Job{{Handle: "first", Command: "first build", Status: "running", StartedAt: now}, {Handle: "second", Command: "second build", Status: "running", StartedAt: now.Add(time.Second)}}, now)
+			host := ui.NewHost(th, s)
+			host.Resize(128, 8)
+			buf := surface.NewCellBuffer(128, 8)
+			host.Paint(buf)
+			for y := 1; y <= 2; y++ {
+				for _, control := range []struct {
+					x, w   int
+					icon   ui.ActionIcon
+					action string
+				}{{s.columns.outputX, s.columns.outputW, ui.TerminalIcon, ActionOutput}, {s.columns.terminateX, s.columns.terminateW, ui.StopIcon, ActionTerminate}} {
+					found := false
+					for x := control.x; x < control.x+control.w; x++ {
+						at := buf.Get(x, y)
+						if !at.BG.Equal(s.tokens.Color(ui.ColorBg)) {
+							t.Fatalf("rows touch at %d,%d", x, y)
+						}
+						if (at.Char == 'O' || at.Char == 'S') && !at.FG.Equal(s.tokens.Color(ui.ColorMuted)) {
+							t.Fatalf("idle %s draws attention at %d,%d", control.action, x, y)
+						}
+						found = found || icons && string(at.Char) == control.icon.Nerd || !icons && at.Char == '['
 					}
-					found = found || string(at.Char) == control.icon.Nerd
-				}
-				if !found {
-					t.Fatal(bufferText(buf))
-				}
-				got := host.Handle(tea.MouseClickMsg{X: control.x + 1, Y: y, Button: tea.MouseLeft})
-				host.Handle(tea.MouseReleaseMsg{X: control.x + 1, Y: y, Button: tea.MouseLeft})
-				if got.Action == nil || got.Action.ID != control.action {
-					t.Fatalf("row %d: %+v", y, got.Action)
+					if !found {
+						t.Fatal(bufferText(buf))
+					}
+					got := host.Handle(tea.MouseClickMsg{X: control.x + 1, Y: y, Button: tea.MouseLeft})
+					host.Handle(tea.MouseReleaseMsg{X: control.x + 1, Y: y, Button: tea.MouseLeft})
+					if got.Action == nil || got.Action.ID != control.action {
+						t.Fatalf("row %d: %+v", y, got.Action)
+					}
 				}
 			}
 		}

@@ -545,3 +545,40 @@ func TestCheckpointNoteExtractionPreservesOtherCalls(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A running turn builds a detached compactor. It must use the live policy,
+// even when Errand is configured and automatic compaction is off.
+func TestRunningManualCompactionUsesLiveWriter(t *testing.T) {
+	for _, follow := range []bool{false, true} {
+		main, errand := providersim.New(t), providersim.New(t)
+		reply := func(r providersim.Request) providersim.Turn {
+			if strings.Contains(conversationText(r.Conversation), "context_checkpoint") {
+				return providersim.Text("done")
+			}
+			return providersim.Text("<<<intent>>>\nKeep building\n<<<work>>>\nChecked files\n<<<state>>>\nReady\n<<<continuation>>>\nRun tests")
+		}
+		main.Respond(reply)
+		errand.Respond(reply)
+		p := provider.FromPreset("openai-chat", "key", main.BaseURL(providersim.Chat))
+		p.Model, p.AccountID = "live-main", "main"
+		p.SetContextWindow(100000)
+		e := provider.FromPreset("openai-chat", "key", errand.BaseURL(providersim.Chat))
+		e.Model, e.AccountID = "live-errand", "errand"
+		e.SetContextWindow(100000)
+		a := newTestAgent(t, p, p.Model)
+		a.LiveSettings = func() LiveSettings {
+			return LiveSettings{CompactionProvider: e, CompactionPercent: CompactionOff, CompactionWriter: provider.CompactionProviderOnly, ManualFollowsWriter: follow, NoPreparation: true, NoWorkRecord: true}
+		}
+		a.CompactionRequest = func() string { a.CompactionRequest = nil; return "user-op" }
+		var completed bool
+		a.Run(t.Context(), servedBy(p, factHistory(20, 300)), "system", func(ev AgentEvent) {
+			if ev.Type == "context_compacted" {
+				completed = true
+			}
+		}, nil, "", nil)
+		last, ok := main.Last()
+		if !completed || !ok || !strings.Contains(conversationText(last.Conversation), "context_checkpoint") || (len(errand.Requests()) == 0) != follow || !a.NoPreparation {
+			t.Fatalf("follow=%v: completed=%v, main=%d, Errand=%d", follow, completed, len(main.Requests()), len(errand.Requests()))
+		}
+	}
+}

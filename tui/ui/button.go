@@ -67,7 +67,8 @@ func (b *Button) SetIcon(icon ActionIcon, count int) {
 
 // SetRowAction identifies a control in a run of adjacent rows. A terminal
 // cannot inset a fill behind text by a fraction of a cell. In those rows the
-// action uses ink at rest, leaving the full hit target for hover and focus.
+// action has only quiet ink at rest, leaving the full hit target for hover
+// and focus.
 func (b *Button) SetRowAction(icon ActionIcon) {
 	b.dense = true
 	b.rowIcon = icon
@@ -407,16 +408,20 @@ func (b *Button) paintState(buf *surface.CellBuffer, originX, originY int, r Rec
 		return
 	}
 	face := b.face()
+	// Bracketed actions and icon actions share the same quiet idle ink.
+	if b.dense && st == StateDefault && (!b.variantSet || b.variant != VariantPrimary) {
+		fg = legible(tokens.Color(ColorMuted), bg)
+	}
 	if b.dense && tokens.Chips() && r.W >= 5 {
-		if b.rowIcon.Nerd != "" && r.W >= RowActionWidth(tokens, b.rowIcon, face) {
-			face = IconText(b.rowIcon.Nerd, face)
-		}
-		if st == StateDefault || st == StateHovered {
+		if st == StateHovered || st == StateDefault && b.variantSet && b.variant == VariantPrimary {
 			ink := ColorAccent
 			if b.variant == VariantDanger {
 				ink = ColorError
 			}
 			fg = legible(tokens.Color(ink), bg)
+		}
+		if b.rowIcon.Nerd != "" && r.W >= RowActionWidth(tokens, b.rowIcon, face) {
+			face = IconText(b.rowIcon.Nerd, face)
 		}
 		text := rendering.TruncateVisual(face, r.W-2, "…")
 		x, y := originX+r.X, originY+r.Y

@@ -130,12 +130,17 @@ Rules:
 - Workspace Trust uses segments for **Ask when the folder opens**,
   **Restricted**, and **Trusted**; application scope shows **Workspace only**.
 - Workspace prediction consent uses these same segments and exact numeric
-  input on Code Intelligence (mode and hourly limit); the connection is on
-  **Agents → Errand → Suggestions**. Application scope replaces both rows with
+  input on **Errand → Background work** (mode and hourly limit); the connection
+  is on **Errand → Suggestions**. Application scope replaces both rows with
   read-only **Workspace only** rows; no disabled fake picker, inherited On
   value or synthesized spending default is shown. Scope changes replace both
   mounted row states and their collection baselines together, preserving live
   sibling validation.
+- `agentRoles` owns each built-in role's destination and storage root.
+  Navigation, search, editor tabs and page resets use that definition. Use
+  `ActiveForm()` to address the current tab: a page's category can own a
+  different form. The same role fields feed the editor and search. Opening
+  background preferences alone never fetches a model list.
 - Form focus prepared before mounting is revealed once against its first actual
   viewport. Later layouts preserve the reader's scroll; validation-driven height
   changes reveal the current input using the current field geometry.

@@ -42,7 +42,7 @@ func phonePages() []phonePage {
 	for _, tab := range workspacehub.Tabs {
 		pages = append(pages, phonePage{"Workspace " + string(tab), "Workspace", func(app *App) tea.Cmd { return app.showWorkspacePage(tab) }})
 	}
-	for _, page := range []settingsui.Page{settingsui.PageGeneral, settingsui.PageAgents, settingsui.PageAccounts, settingsui.PageSkills, settingsui.PageMCP, settingsui.PageSources, settingsui.PageLanguageTools, settingsui.PageConnection} {
+	for _, page := range []settingsui.Page{settingsui.PageGeneral, settingsui.PageAgents, settingsui.PageErrand, settingsui.PageMemory, settingsui.PageCompaction, settingsui.PageAutoReview, settingsui.PageAccounts, settingsui.PageSkills, settingsui.PageMCP, settingsui.PageSources, settingsui.PageLanguageTools, settingsui.PageConnection} {
 		pages = append(pages, phonePage{"Settings " + string(page), "", func(app *App) tea.Cmd {
 			app.openSettingsAt(setting.ScopeApplication, page, "")
 			app.showPhoneMain()

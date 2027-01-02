@@ -7,6 +7,7 @@ import (
 
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
+	"crude/tui/rendering"
 	"crude/tui/surface"
 	"crude/tui/theme"
 	"crude/tui/ui"
@@ -758,11 +759,10 @@ func (m *Model) SetPhoneComposer(phone bool) {
 // SendControl is Send as every composer for a mouse and keys shows it. label
 // is another word for the same action, or empty.
 func SendControl(tokens *ui.TokenSet, label string) (string, ui.SpanStyle) {
-	style := ui.SpanStyle{Surface: ui.ColorBg, Ink: ui.ColorAccent, PadLeft: 1, Bold: true, Tooltip: "Send"}
 	if label == "" {
 		label = "Send"
 	}
-	return ui.ActionIcon{Nerd: "\uf1d8"}.Prefix(tokens.NerdFont(), label), style
+	return ui.ActionIcon{Nerd: "\uf1d8"}.Prefix(tokens.NerdFont(), label), ui.ChipSpan(ui.ColorAccent, "Send")
 }
 
 // TextBounds is the place of the draft's text in the composer.
@@ -781,7 +781,11 @@ func (m Model) ComposerActionBounds(width, height int) ui.Rect {
 		return ui.Rect{}
 	}
 	if !m.phone && m.inlineSend && width >= 24 {
-		return ui.Rect{X: width - 9, Y: max(0, height-1), W: 8, H: min(1, height)}
+		// Send, Talk and Note line up with Stop. Keep one cell on each
+		// side of the word and reserve the icon and gap only if shown.
+		label, _ := SendControl(m.tokens, "")
+		w := rendering.VisibleWidth(label) + 2
+		return ui.Rect{X: width - w - 1, Y: max(0, height-1), W: w, H: min(1, height)}
 	}
 	if !m.phone || width < 12 {
 		return ui.Rect{}

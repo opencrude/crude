@@ -289,11 +289,11 @@ func (m *Model) protocolFieldsFor(providerID string, cfg provider.Template, pref
 		if settings != nil && settings.Compaction != "" {
 			method = settings.Compaction
 		}
-		hint := "A long chat gets a summary. Auto asks the provider first, then Errand."
+		hint := "A long chat gets a summary. This account can have its own choice."
 		if options.NativeCompaction == "" {
-			hint = "A long chat gets a summary. Here, Auto uses Errand or this model."
+			hint = "A long chat gets a summary. Here, Errand or this model writes it."
 		}
-		add(ui.SelectFieldState(fieldCompactionMethod, "Who writes summaries", method, []ui.FormOption{{ID: "auto", Label: "Auto"}, {ID: provider.CompactionProviderOnly, Label: "The provider"}, {ID: provider.CompactionErrandOnly, Label: "Errand"}}, hint))
+		add(ui.SelectFieldState(fieldCompactionMethod, "Who writes summaries", method, []ui.FormOption{{ID: "auto", Label: "As all accounts"}, {ID: provider.CompactionProviderFirst, Label: "The provider, then Errand"}, {ID: provider.CompactionProviderOnly, Label: "The provider"}, {ID: provider.CompactionErrandOnly, Label: "Errand"}}, hint))
 	}
 	if options.Store {
 		label := "Off (default)"
@@ -547,7 +547,11 @@ func (m *Model) compactionHint(account, model string) string {
 	if p, ok := provider.ProtocolByID(providerStandard(a.ProviderID, a.Connection)); !ok || p.Info().Options.NativeCompaction == "" {
 		return ""
 	}
-	if o := a.Connection.Protocol; o != nil && o.Compaction == provider.CompactionErrandOnly {
+	method := m.value(catCompaction, fieldCompactWriter)
+	if o := a.Connection.Protocol; o != nil && o.Compaction != "" {
+		method = o.Compaction
+	}
+	if method == provider.CompactionErrandOnly {
 		return "Errand writes the summary."
 	}
 	for _, v := range m.layerBase.CompactionChecks {

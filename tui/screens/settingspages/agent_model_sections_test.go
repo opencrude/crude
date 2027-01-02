@@ -17,7 +17,7 @@ func TestSettingsWindowBackAlignsWithContent(t *testing.T) {
 		s.SetWindowNavigation(true, true)
 		want := "General"
 		if detail {
-			openAgent(s, "role/memory")
+			openAgent(s, "role/crafter")
 			want = "← Agents"
 		} else {
 			s.model.SelectPage("general")

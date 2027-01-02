@@ -12,6 +12,7 @@ import (
 	"crude/agent/sessiondb"
 	"crude/agent/turnloop"
 	"crude/internal/providersim"
+	"crude/types/setting"
 )
 
 // When the workspace Errand's agentic loop ends (the model answers without
@@ -23,7 +24,9 @@ func TestErrandCompactsWhenItsAgenticLoopEnds(t *testing.T) {
 		name   string
 		errand bool
 		lines  int
-	}{{"errand", true, 3000}, {"main agent", false, 3000}, {"small errand loop", true, 1}} {
+		off    string
+	}{{"errand", true, 3000, ""}, {"main agent", false, 3000, ""}, {"small errand loop", true, 1, ""},
+		{"turned off", true, 3000, setting.CompactionPartOff}} {
 		t.Run(tc.name, func(t *testing.T) {
 			var turns, extractions atomic.Int32
 			var compactedBeforeAnswer atomic.Bool
@@ -45,6 +48,8 @@ func TestErrandCompactsWhenItsAgenticLoopEnds(t *testing.T) {
 			profile := cfg.Agents.Profiles[cfg.Agents.ActiveProfile]
 			profile.Categories[CategoryErrand] = CategoryConfig{AccountID: "account", Model: "errand-model"}
 			cfg.Agents.Profiles[cfg.Agents.ActiveProfile] = profile
+			cfg.Agents.Compaction.ErrandAfterWork = tc.off
+			keeps := !tc.errand || tc.lines == 1 || tc.off != ""
 			provider.SetModelContext("errand-model", 200_000)
 			root := t.TempDir()
 			if err := os.WriteFile(filepath.Join(root, "notes.txt"), []byte(strings.Repeat("workspace notes line\n", tc.lines)), 0o600); err != nil {
@@ -74,12 +79,12 @@ func TestErrandCompactsWhenItsAgenticLoopEnds(t *testing.T) {
 			var records []sessiondb.CompactionRecord
 			for time.Now().Before(deadline) {
 				records = sess.CompactionRecords(o.ID)
-				if !tc.errand || tc.lines == 1 || len(records) == 1 && records[0].State == sessiondb.CompactionCompleted {
+				if keeps || len(records) == 1 && records[0].State == sessiondb.CompactionCompleted {
 					break
 				}
 				time.Sleep(20 * time.Millisecond)
 			}
-			if !tc.errand || tc.lines == 1 {
+			if keeps {
 				time.Sleep(200 * time.Millisecond)
 				if extractions.Load() != 0 || len(sess.CompactionRecords(o.ID)) != 0 {
 					t.Fatal("this loop must keep its context")

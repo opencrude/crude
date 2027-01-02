@@ -22,7 +22,9 @@ type pageFinder struct {
 	back   *headerLink
 }
 
-func (s *WorkspaceSettingsSurface) activeForm() *ui.Form {
+// ActiveForm returns the controls mounted on the current tab. The category
+// form can be a different draft, for example on Errand's Model tab.
+func (s *WorkspaceSettingsSurface) ActiveForm() *ui.Form {
 	switch {
 	case s.pairingPage():
 		// Pairing has no settings to search. Its link and codes use the
@@ -41,7 +43,7 @@ func (s *WorkspaceSettingsSurface) activeForm() *ui.Form {
 }
 
 func (s *WorkspaceSettingsSurface) beginFind() ui.EventResult {
-	form := s.activeForm()
+	form := s.ActiveForm()
 	if form == nil || s.Busy() {
 		return ui.EventResult{Handled: true}
 	}
@@ -136,7 +138,7 @@ func (s *WorkspaceSettingsSurface) endFind(jump bool) ui.EventResult {
 	}
 	if jump {
 		item, ok := f.list.Selected()
-		if !ok || !item.Selectable() || f.form != s.activeForm() {
+		if !ok || !item.Selectable() || f.form != s.ActiveForm() {
 			f.search(f.query.Value())
 			return ui.EventResult{Handled: true, Invalidate: ui.InvalidateLayout | ui.InvalidatePaint}
 		}
@@ -170,7 +172,7 @@ func (s *WorkspaceSettingsSurface) findKey(ctx ui.EventContext, evt ui.Event) ui
 // FieldMenu offers help without toggling a switch or opening a picker. Text
 // controls and grids keep their native clipboard menu in the shell.
 func (s *WorkspaceSettingsSurface) FieldMenu(host *ui.Host, x, y int, help func(string), apply func(ui.EventResult)) *ui.ContextMenuState {
-	form := s.activeForm()
+	form := s.ActiveForm()
 	if host == nil || s.finder != nil || form == nil || s.Busy() {
 		return nil
 	}
@@ -188,7 +190,7 @@ func (s *WorkspaceSettingsSurface) FieldMenu(host *ui.Host, x, y int, help func(
 	}
 	owner := s.model
 	current := func() bool {
-		return s.model == owner && s.activeForm() == form && s.finder == nil && !s.Busy() && form.Field(state.ID) != nil && form.Field(state.ID).FieldState() == state
+		return s.model == owner && s.ActiveForm() == form && s.finder == nil && !s.Busy() && form.Field(state.ID) != nil && form.Field(state.ID).FieldState() == state
 	}
 	var items []ui.ContextMenuItem
 	if state.CanFocus() {

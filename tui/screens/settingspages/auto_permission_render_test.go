@@ -27,6 +27,7 @@ func TestSecurityPagesSeparateCommandSafetyFromAutoReviewPolicy(t *testing.T) {
 		}
 		model.SelectCategory(catAutoReviewPolicy)
 		root.refreshForm()
+		root.ShowAgentPage("role/auto-review", "tools")
 		host.MarkLayout()
 		host.Layout()
 		buf.Clear()

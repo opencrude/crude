@@ -193,7 +193,7 @@ func (template Template) Validate() error {
 			return err
 		}
 	}
-	if ps := template.Protocol; ps != nil && ps.Compaction != "" && ps.Compaction != CompactionProviderOnly && ps.Compaction != CompactionErrandOnly {
+	if ps := template.Protocol; ps != nil && ps.Compaction != "" && ps.Compaction != CompactionProviderFirst && ps.Compaction != CompactionProviderOnly && ps.Compaction != CompactionErrandOnly {
 		return fmt.Errorf("select a supported compaction method")
 	}
 	switch template.AuthType {

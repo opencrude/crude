@@ -518,7 +518,7 @@ list's single visible or chosen row; otherwise it waits, as in Zed.
 
 ### Settings, consent and spending
 
-- **Settings → Agents → Errand → Suggestions** is built like the Auto Review
+- **Settings → Errand → Suggestions** is built like the Auto Review
   Agent's tabs (same base): account and model (empty means Errand's own),
   request format (Chat, or Completions with a suffix for fill-in-the-middle
   servers, with its endpoint path), service tier, timeout and the output
