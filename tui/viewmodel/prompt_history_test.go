@@ -3,6 +3,7 @@ package viewmodel
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -10,11 +11,13 @@ import (
 	"crude/workspace/promptrefs"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"crude/agent/prompthistory"
 	"crude/agent/provider"
 	"crude/agent/sessiondb"
 	"crude/tui/input"
+	"crude/tui/ui"
 	"crude/workspace"
 )
 
@@ -328,4 +331,51 @@ func (m *App) recordRemotePrompt(text string, refs []sessiondb.Reference) (tea.C
 		sessionID = m.ActiveSession.SessionID
 	}
 	return m.recordRemoteSessionPrompt(sessionID, text, refs)
+}
+
+// Up walks through the prompts of the open project only. Prompt History shows
+// those of every project, and says whose each one is.
+func TestPromptRecallStaysInItsProject(t *testing.T) {
+	app := newFullTestApp(t)
+	here, there := filepath.Join(t.TempDir(), "this-project"), filepath.Join(t.TempDir(), "other-project")
+	wsOf(app).RootPath = here
+	store := prompthistory.New()
+	now := time.Now()
+	store.RecordForSession(here, "a", "fix the parser", now.Add(-3*time.Hour))
+	store.RecordForSession(there, "b", "deploy the website", now.Add(-2*time.Hour))
+	store.Record("from an old version", now.Add(-time.Hour))
+	app.SetPromptHistory(store)
+	recalled := func() []string {
+		var texts []string
+		for range 3 {
+			_, cmd := app.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+			runAppCommand(t, app, cmd)
+			texts = append(texts, app.composer.input.Value())
+		}
+		return slices.Compact(texts)
+	}
+	owner := workspace.NewSession("a", t.TempDir(), nil, stubLogger{})
+	wsOf(app).SessionsByAgent = map[string]*workspace.Session{"a": owner}
+	app.AddOrchestrator("a")
+	if got := recalled(); !slices.Equal(got, []string{"fix the parser"}) {
+		t.Fatalf("Up gave %q", got)
+	}
+
+	app.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	app.renderPromptHistory()
+	painted := ansi.Strip(app.View().RenderContent())
+	for _, text := range []string{"deploy the website", "other-project", "Unknown project"} {
+		if !strings.Contains(painted, text) {
+			t.Errorf("Prompt History does not show %q", text)
+		}
+	}
+	app.overlayHost.Close(ui.OverlayPromptHistory)
+
+	// The other project has its own prompts, also in a chat without a draft.
+	wsOf(app).RootPath = there
+	app.composer.input = app.composer.input.NewDraft()
+	app.syncPromptRecall()
+	if got := recalled(); !slices.Equal(got, []string{"deploy the website"}) {
+		t.Fatalf("Up in the other project gave %q", got)
+	}
 }

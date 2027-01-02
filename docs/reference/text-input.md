@@ -465,6 +465,9 @@ open**. Uploading to a draft stores a private attachment, not a workspace file.
   column shows the sender's project, or **Unknown** if the saved entry has no
   origin. New entries keep additive project/session fields in the current
   versioned file; older entries are not relabeled by guessing from text.
+  Up and Down in the composer walk only through the prompts of the open project
+  (`syncPromptRecall`), also after a switch to another workspace. `/history` and
+  **Memory → Prompts** show those of every project and name the project of each.
   Deleting one entry updates the same store as `/history` and removes unused
   history assets, not the original conversation or imported attachment copies.
 - An answer draft browses a history only when its owner sets one

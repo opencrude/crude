@@ -74,17 +74,12 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 				t.Helper()
 				surface := body()
 				surface.FocusForm()
-				for _, child := range surface.Children() {
-					if form, ok := child.(*ui.Form); ok {
-						if !form.FocusField(id) {
-							t.Fatalf("native form cannot reach %s", id)
-						}
-						one.app.paintShellFrame()
-						return form
-					}
+				form := surface.ActiveForm()
+				if !form.FocusField(id) {
+					t.Fatalf("native form cannot reach %s", id)
 				}
-				t.Fatal("Code Intelligence has no mounted native form")
-				return nil
+				one.app.paintShellFrame()
+				return form
 			}
 			deny := func(id string, operation ui.ControlOperation) {
 				t.Helper()
@@ -100,11 +95,14 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 					t.Fatalf("generic Write acquired source-egress consent: %+v", result)
 				}
 			}
-			navigate("Code Intelligence")
+			navigate("Errand")
+			if page := body().Model().Page(); page != settingsui.PageErrand {
+				t.Fatalf("the filter opened %q", page)
+			}
 			if one.app.ws.LoadAppSettings().Prediction.Mode != setting.PredictionOff {
 				t.Fatal("opening settings acquired source-egress consent")
 			}
-			modeID := string(ui.NewID(settingsui.WorkspaceSettingsFormID, "prediction.mode"))
+			modeID := string(ui.NewID(settingsui.AgentSettingsFormID, "prediction.mode"))
 			deny(modeID, ui.ControlOperation{Verb: "select", ItemID: "ask"})
 			focus("prediction.mode")
 			key(tea.KeyPressMsg{Code: tea.KeyRight})
@@ -150,7 +148,7 @@ func TestConnectedPredictionConsentNativeSaveAndHumanOnlyControls(t *testing.T) 
 			if one.app.ws.LoadAppSettings().Prediction.Mode != setting.PredictionType {
 				t.Fatal("changing tabs changed the applied source-egress consent")
 			}
-			navigate("Code Intelligence")
+			navigate("Errand")
 			focus("prediction.mode")
 			key(tea.KeyPressMsg{Code: tea.KeyLeft})
 			key(tea.KeyPressMsg{Code: tea.KeyLeft})

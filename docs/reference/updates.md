@@ -149,7 +149,10 @@ The optional window terminal and Nerd Font remain installer features.
 
 - `crude --desktop install` enables or repairs these actions for this copy.
   Run it explicitly for a standalone source build. Do not register a
-  temporary `go run` image.
+  temporary `go run` image. On Linux and macOS such an image, and any build in a
+  temporary folder or a folder of an agent, updates the fonts that Crude
+  installed before, and nothing else. An older copy of Crude never replaces a
+  newer revision of the font.
 - `crude --desktop remove` removes the owned file-manager actions. It leaves
   fonts, the optional GUI, settings and projects in place. Future updates
   keep this choice until the next explicit install of the actions.

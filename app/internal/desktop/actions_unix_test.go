@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,7 +77,7 @@ func TestDesktopFirstLaunchUpdateAndOptOut(t *testing.T) {
 			t.Fatalf("missing action %s", path)
 		}
 	}
-	for _, name := range []string{"CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf", "LICENSE-DejaVu", "LICENSE-Vazir-Code"} {
+	for _, name := range slices.Concat(bundledLicenses, []string{"CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf"}) {
 		if !bytes.Equal(contents(t, filepath.Join(data, "fonts", "CrudeRTL", name)), bundled("fonts/"+name)) {
 			t.Fatalf("wrong installed %s", name)
 		}
@@ -214,6 +215,73 @@ func TestDesktopRepairRefusesLinksAndConflictingHelpers(t *testing.T) {
 	if err := i.apply(t.Context(), Launch); err != nil || !bytes.Equal(contents(t, face), bundled("fonts/CrudeRTL-Bold.ttf")) {
 		t.Fatalf("missing face not repaired on launch: %v", err)
 	}
+}
+
+// A build that soon goes away keeps the installed fonts current and touches
+// nothing else. An older copy never takes the newer symbols away.
+func TestTemporaryBuildUpdatesOnlyTheFonts(t *testing.T) {
+	i, data := testDesktop(t)
+	face := filepath.Join(data, "fonts", "CrudeRTL", "CrudeRTL-Regular.ttf")
+	temporary := filepath.Join(t.TempDir(), "go-build1", "crude")
+	writeProgram(t, temporary, "exit 0")
+	if err := Apply(t.Context(), temporary, Launch); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(i.dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("a temporary build installed something by itself")
+	}
+	if err := i.apply(t.Context(), Install); err != nil {
+		t.Fatal(err)
+	}
+	record, helper := filepath.Join(i.dir, "desktop.json"), filepath.Join(i.dir, "open-selection")
+	actions := contents(t, helper)
+	old := withRevision(t, bundled("fonts/CrudeRTL-Regular.ttf"), "5")
+	if err := os.WriteFile(face, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(record, bytes.ReplaceAll(contents(t, record), []byte(digest(bundled("fonts/CrudeRTL-Regular.ttf"))), []byte(digest(old))), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// A build of an agent has a release version and lies in a temporary folder.
+	for _, program := range []string{temporary, filepath.Join(t.TempDir(), "crude")} {
+		writeProgram(t, program, "exit 0")
+		if err := Apply(t.Context(), program, Launch); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(contents(t, face), bundled("fonts/CrudeRTL-Regular.ttf")) {
+			t.Fatal("the old face stayed")
+		}
+		if !bytes.Equal(contents(t, helper), actions) || bytes.Contains(contents(t, record), []byte(program)) {
+			t.Fatal("a temporary build took over the desktop actions")
+		}
+	}
+	newer := withRevision(t, bundled("fonts/CrudeRTL-Regular.ttf"), "99")
+	if err := os.WriteFile(face, newer, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.apply(t.Context(), Sync); err != nil || !bytes.Equal(contents(t, face), newer) {
+		t.Fatalf("an older copy replaced a newer face: %v", err)
+	}
+}
+
+// withRevision is face with other digits at the start of its version, which the
+// font has once for each platform.
+func withRevision(t *testing.T, face []byte, digits string) []byte {
+	t.Helper()
+	wide := func(text string) []byte {
+		var out []byte
+		for _, c := range []byte(text) {
+			out = append(out, 0, c)
+		}
+		return out
+	}
+	const now = "Version 9.00"
+	next := "Version " + digits + now[len("Version ")+len(digits):]
+	out := bytes.ReplaceAll(bytes.ReplaceAll(face, []byte(now), []byte(next)), wide(now), wide(next))
+	if faceRevision(out) == faceRevision(face) {
+		t.Fatalf("the revision is still %v", faceRevision(out))
+	}
+	return out
 }
 
 func TestDesktopAccountsHaveIndependentActionsAndFonts(t *testing.T) {

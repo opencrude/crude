@@ -12,10 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gofrs/flock"
+	"golang.org/x/image/font/sfnt"
 	"golang.org/x/mod/semver"
 
 	"crude/assets"
@@ -37,6 +39,9 @@ const (
 	checkWindow Mode = "check-window"
 	// Launch repairs releases and explicitly enrolled source builds.
 	Launch Mode = "launch"
+	// fontsOnly is the launch of a build that soon goes away: it updates the
+	// fonts that Crude installed before and registers nothing.
+	fontsOnly Mode = "fonts"
 )
 
 type installation struct {
@@ -63,10 +68,15 @@ func Apply(ctx context.Context, program string, mode Mode) error {
 	// A temporary go run image disappears on exit. Detached core images
 	// also have a different lifetime from the user's desktop launcher.
 	if strings.HasPrefix(filepath.Base(program), "crude-core-") || strings.Contains(filepath.ToSlash(program), "/go-build") {
-		if mode == Launch {
-			return nil
+		if mode != Launch {
+			return errors.New("build a standalone copy of Crude before installing desktop actions")
 		}
-		return errors.New("build a standalone copy of Crude before installing desktop actions")
+		mode = fontsOnly
+	} else if mode == Launch && inTemporaryFolder(program) {
+		mode = fontsOnly
+	}
+	if mode == fontsOnly && runtime.GOOS == "windows" {
+		return nil
 	}
 	if mode != Remove {
 		info, err := os.Stat(program)
@@ -84,13 +94,28 @@ func Apply(ctx context.Context, program string, mode Mode) error {
 	return (installation{dir, program, buildinfo.Version}).apply(ctx, mode)
 }
 
+// inTemporaryFolder reports a build that an agent or a test made for a while.
+// Its file is gone when the person opens something with Crude later.
+func inTemporaryFolder(program string) bool {
+	folders := []string{os.TempDir()}
+	if home, err := buildinfo.Home(); err == nil {
+		folders = append(folders, filepath.Join(home, buildinfo.DataDir(), "workspaces"))
+	}
+	for _, folder := range folders {
+		if rel, err := filepath.Rel(folder, program); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
+}
+
 func (i installation) apply(ctx context.Context, mode Mode) error {
 	windowMode := runtime.GOOS == "linux" && (mode == SyncWindow || mode == checkWindow)
-	if !windowMode && mode != Install && mode != Remove && mode != Sync && mode != Launch {
+	if !windowMode && mode != Install && mode != Remove && mode != Sync && mode != Launch && mode != fontsOnly {
 		return errors.New("use crude --desktop install or crude --desktop remove")
 	}
 	path := filepath.Join(i.dir, "desktop.json")
-	if mode == Launch && i.version == "dev" {
+	if mode == fontsOnly || mode == Launch && i.version == "dev" {
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
@@ -101,7 +126,7 @@ func (i installation) apply(ctx context.Context, mode Mode) error {
 	lock := flock.New(path + ".lock")
 	var locked bool
 	var err error
-	if mode == Launch {
+	if mode == Launch || mode == fontsOnly {
 		// Another launching window or installer is already doing the work.
 		locked, err = lock.TryLock()
 		if !locked && err == nil {
@@ -147,6 +172,16 @@ func (i installation) apply(ctx context.Context, mode Mode) error {
 	if state.Files == nil {
 		state.Files = make(map[string]string)
 	}
+	save := func() error {
+		after, err := json.MarshalIndent(state, "", "  ")
+		if err == nil && !bytes.Equal(before, after) {
+			err = publish(path, after, 0600)
+		}
+		return err
+	}
+	if mode == fontsOnly {
+		return errors.Join(i.fonts(ctx, &state), save())
+	}
 	old := state.Program
 	if old != i.program {
 		delete(state.Files, "window")
@@ -162,11 +197,7 @@ func (i installation) apply(ctx context.Context, mode Mode) error {
 		fontErr = i.fonts(ctx, &state)
 	}
 	actionErr := i.actions(ctx, &state, old)
-	after, err := json.MarshalIndent(state, "", "  ")
-	if err == nil && !bytes.Equal(before, after) {
-		err = publish(path, after, 0600)
-	}
-	return errors.Join(fontErr, actionErr, err)
+	return errors.Join(fontErr, actionErr, save())
 }
 
 // windowFiles compares the optional Linux launchers before the installer
@@ -222,6 +253,32 @@ func readRegular(path string) ([]byte, error) {
 		return nil, fmt.Errorf("cannot replace %s", path)
 	}
 	return os.ReadFile(path)
+}
+
+// olderFace reports whether face is an earlier revision of the font than
+// installed. An older copy of Crude that starts later must not take away the
+// symbols that a newer one draws.
+func olderFace(face, installed []byte) bool {
+	was, now := faceRevision(installed), faceRevision(face)
+	return now > 0 && was > now
+}
+
+// faceRevision is the number in a name such as "Version 9.00", or 0.
+func faceRevision(data []byte) float64 {
+	font, err := sfnt.Parse(data)
+	if err != nil {
+		return 0
+	}
+	name, err := font.Name(nil, sfnt.NameIDVersion)
+	if err != nil {
+		return 0
+	}
+	number, _, _ := strings.Cut(strings.TrimPrefix(name, "Version "), ";")
+	revision, err := strconv.ParseFloat(strings.TrimSpace(number), 64)
+	if err != nil {
+		return 0
+	}
+	return revision
 }
 
 func digest(data []byte) string { return fmt.Sprintf("%x", sha256.Sum256(data)) }
@@ -284,6 +341,9 @@ func publish(path string, data []byte, mode os.FileMode) error {
 	}
 	return os.Rename(temp.Name(), path)
 }
+
+// bundledLicenses are the notices of the drawings in Crude RTL.
+var bundledLicenses = []string{"LICENSE-DejaVu", "LICENSE-Lobe-Icons", "LICENSE-Vazir-Code"}
 
 func bundled(name string) []byte {
 	data, err := assets.Desktop.ReadFile(name)

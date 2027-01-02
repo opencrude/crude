@@ -18,5 +18,5 @@ var IconSVG []byte
 // Desktop contains the per-user files needed even by a standalone binary.
 // Never load a font or icon from the folder a file manager asked us to open.
 //
-//go:embed crude-icon.ico fonts/CrudeRTL-*.ttf fonts/LICENSE-DejaVu fonts/LICENSE-Vazir-Code
+//go:embed crude-icon.ico fonts/CrudeRTL-*.ttf fonts/LICENSE-DejaVu fonts/LICENSE-Lobe-Icons fonts/LICENSE-Vazir-Code
 var Desktop embed.FS

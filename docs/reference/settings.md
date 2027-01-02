@@ -131,7 +131,8 @@ depth and the terminal program name do not establish glyph support.
   as the logos of the agents and the round scrollbars. They need Crude RTL 9 or
   later as a fallback: in the Windows Terminal face list, a Ghostty
   `font-family` on macOS, or the face that Fontconfig selects for the symbols on
-  Linux. It has no setting; it is not a preference. `CRUDE_FONT=1` or `0`
+  Linux. A face that is newer than the running terminal does not count on Linux:
+  the terminal draws it after it is opened again. It has no setting; it is not a preference. `CRUDE_FONT=1` or `0`
   overrides the probe for a terminal that cannot report its fallbacks.
 
 Application commits patch the original config JSON under its existing lock;

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -37,10 +38,15 @@ func (i installation) fonts(ctx context.Context, state *manifest) error {
 	}
 	var result error
 	changed := false
-	for _, name := range []string{"LICENSE-DejaVu", "LICENSE-Vazir-Code", "CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf"} {
+	for _, name := range slices.Concat(bundledLicenses, []string{"CrudeRTL-Regular.ttf", "CrudeRTL-Bold.ttf"}) {
 		key, path := "font/"+name, filepath.Join(dir, name)
 		if runtime.GOOS == "darwin" && strings.HasPrefix(name, "LICENSE-") {
 			path = filepath.Join(i.dir, name)
+		}
+		if strings.HasSuffix(name, ".ttf") {
+			if installed, err := readRegular(path); err == nil && olderFace(bundled("fonts/"+name), installed) {
+				continue
+			}
 		}
 		// Earlier Linux window installers predate the ownership record.
 		// Adopt only the exact shipped preimages, never a user's custom font.

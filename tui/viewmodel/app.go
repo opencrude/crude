@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -441,7 +442,7 @@ func (m *App) SwitchProject(projectDir string) error {
 }
 
 // SetPromptHistory installs the global prompt-history store and seeds
-// composer up/down recall from it.
+// composer up/down recall with the prompts of this project.
 func (m *App) SetPromptHistory(store *prompthistory.Store) {
 	if store == nil {
 		store = prompthistory.New()
@@ -483,7 +484,7 @@ func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Refer
 		return nil
 	}
 	text, attachments := capturedPromptAttachments(text, refs, targets)
-	m.composer.history.Record(text, time.Now(), attachments...)
+	m.composer.history.RecordForSession(m.ws.RootPath(), sessionID, text, time.Now(), attachments...)
 	m.syncPromptRecall()
 	path := m.composer.historyPath
 	store := m.composer.history
@@ -492,9 +493,17 @@ func (m *App) recordSessionPrompt(sessionID, text string, refs []sessiondb.Refer
 	}
 }
 
-// syncPromptRecall refreshes the composer's recall slice from the store.
+// syncPromptRecall gives the composer the prompts that the arrows walk through:
+// those of the open project. The store holds every project, and /history shows
+// them all.
 func (m *App) syncPromptRecall() {
-	m.composer.input.SetHistory(m.composer.history.Entries())
+	if m.composer.history == nil {
+		return
+	}
+	root := m.ws.RootPath()
+	m.composer.input.SetHistory(slices.DeleteFunc(m.composer.history.Entries(), func(entry prompthistory.Entry) bool {
+		return !samePath(entry.Project, root)
+	}))
 }
 
 func modeName(m workspace.Mode) string {

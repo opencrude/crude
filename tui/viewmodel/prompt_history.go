@@ -1,6 +1,7 @@
 package viewmodel
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"crude/agent/prompthistory"
 	"crude/agent/sessiondb"
 	"crude/core/shellport"
+	"crude/tui/fileicons"
 	"crude/tui/input"
 	"crude/tui/screens/statusoverview"
 	"crude/tui/ui"
@@ -243,6 +245,16 @@ func (m *App) renderPromptHistory() {
 		if unavailable {
 			kind = "Missing media"
 		}
+		// The list has the prompts of every project, so each row names its own.
+		project, folder := "Unknown project", ""
+		if entry.Project != "" {
+			project, folder = fileicons.Base(strings.TrimRight(entry.Project, `/\`)), ui.ShortPath(entry.Project)
+		}
+		lines = append(lines, statusoverview.DetailLine{Label: "Project", Value: cmp.Or(folder, project)})
+		if kind != "" {
+			kind = " · " + kind
+		}
+		kind = project + kind
 		items = append(items, statusoverview.Item{
 			ID: entry.ID, Label: time.Unix(entry.LastSeen, 0).Local().Format("Jan 02 15:04"),
 			Context: strings.Join(strings.Fields(entry.Text), " "), Summary: kind,

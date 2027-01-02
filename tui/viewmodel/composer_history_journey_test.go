@@ -283,6 +283,11 @@ func TestHistoryRecallToActualProviderRetainsMixedContent(t *testing.T) {
 	}
 	defer app.ws.CloseAgent(orch.ID)
 	app.AddOrchestrator(orch.ID)
+	entries := store.Entries()
+	for i := range entries {
+		entries[i].Project = app.ws.RootPath()
+	}
+	store.InstallReplica(entries)
 	app.SetPromptHistory(store)
 	_, recall := app.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	runAppCommand(t, app, recall)

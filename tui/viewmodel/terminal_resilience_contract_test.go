@@ -195,9 +195,11 @@ func floatingTerminalFrameHasAttention(t *testing.T, window *wm.FloatingWindow) 
 	frame.Host().Resize(w, h)
 	buf := surface.NewCellBuffer(w, h)
 	frame.Host().Paint(buf)
-	for x := range w {
-		if buf.Get(x, 0).Char == '•' {
-			return true
+	for y := range min(h, 3) { // the title stands in a border or below it
+		for x := range w {
+			if buf.Get(x, y).Char == '•' {
+				return true
+			}
 		}
 	}
 	return false

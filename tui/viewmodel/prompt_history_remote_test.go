@@ -33,7 +33,7 @@ func (f *promptHistoryRemoteFixture) RecordPromptHistory(_ context.Context, sess
 
 func TestRemotePromptHistoryRecordUsesCoreSnapshotWithoutLocalWriter(t *testing.T) {
 	app := newTestApp(t)
-	f := &promptHistoryRemoteFixture{Workspace: app.ws, entries: []prompthistory.Entry{{ID: "core-id", Text: "send [Pasted IMG1]", Count: 9, FirstSeen: 11, LastSeen: 22}}}
+	f := &promptHistoryRemoteFixture{Workspace: app.ws, entries: []prompthistory.Entry{{ID: "core-id", Project: app.ws.RootPath(), Text: "send [Pasted IMG1]", Count: 9, FirstSeen: 11, LastSeen: 22}}}
 	app.ws = f
 	app.ActiveSession = &workspace.Session{SessionID: "exact-session"}
 	app.SetPromptHistory(prompthistory.New())

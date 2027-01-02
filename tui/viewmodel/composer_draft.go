@@ -94,6 +94,7 @@ func (m *App) hydrateComposerDraftCmd() tea.Cmd {
 	sess := m.ActiveSession
 	if sess == nil {
 		m.composer.input = m.composer.input.NewDraft()
+		m.syncPromptRecall()
 		return nil
 	}
 	owner := m.composer.draftOwner(sess)
@@ -101,15 +102,14 @@ func (m *App) hydrateComposerDraftCmd() tea.Cmd {
 		m.composer.input = *owner.input
 		owner.input = nil
 		m.composer.input.SetTheme(m.Theme)
-		if m.composer.history != nil {
-			m.composer.input.SetHistory(m.composer.history.Entries())
-		}
+		m.syncPromptRecall()
 		if !owner.loading || m.composer.input.DraftRevision() != owner.loadRevision {
 			owner.loading = false
 			return nil
 		}
 	} else {
 		m.composer.input = m.composer.input.NewDraft()
+		m.syncPromptRecall()
 		if store := m.RefStore(); store != nil {
 			m.composer.input.SetReferenceStore(store)
 		}

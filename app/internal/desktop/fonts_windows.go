@@ -46,7 +46,7 @@ func (i installation) fonts(_ context.Context, state *manifest) error {
 	if changed {
 		_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(0xffff, 0x001d, 0, 0, 2, 1000, 0)
 	}
-	for _, license := range []string{"LICENSE-DejaVu", "LICENSE-Vazir-Code"} {
+	for _, license := range bundledLicenses {
 		_, e := state.file(license, filepath.Join(i.dir, license), bundled("fonts/"+license), 0600, false)
 		err = errors.Join(err, e)
 	}

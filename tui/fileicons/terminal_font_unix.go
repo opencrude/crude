@@ -121,7 +121,7 @@ func terminalFonts() fontSupport {
 	} else if os.Getenv("TERM") != "linux" && os.Getenv("WSL_DISTRO_NAME") == "" {
 		// The console of the kernel and Windows draw with other fonts.
 		fonts.crude = installedCrudeFont(func(string) []string {
-			if file := fontconfigMatch(":charset=" + strconv.FormatInt(int64(crudeBar), 16)); file != "" {
+			if file := fontconfigMatch(":charset=" + strconv.FormatInt(int64(crudeBar), 16)); file != "" && !newerThan(file, terminalStart("/proc", os.Getpid())) {
 				return []string{file}
 			}
 			return nil
@@ -134,6 +134,64 @@ func terminalFonts() fontSupport {
 		}
 	}
 	return fonts
+}
+
+// newerThan reports a file that changed after start. A terminal lists the fonts
+// when it starts, so it draws boxes for the symbols of a face that Crude
+// installed later, until the person opens the terminal again.
+func newerThan(file string, start time.Time) bool {
+	info, err := os.Stat(file)
+	return err == nil && !start.IsZero() && info.ModTime().After(start)
+}
+
+// terminalStart is when the terminal of process pid started: the first ancestor
+// that does not run inside this terminal. It is zero where proc does not tell.
+func terminalStart(proc string, pid int) time.Time {
+	terminal := ""
+	for range 64 {
+		data, err := os.ReadFile(filepath.Join(proc, strconv.Itoa(pid), "stat"))
+		if err != nil {
+			return time.Time{}
+		}
+		// The name in parentheses can hold anything. After it: state, parent,
+		// group, session, terminal and, as the twentieth, the start in
+		// hundredths of a second since the computer started.
+		text := string(data)
+		fields := strings.Fields(text[strings.LastIndexByte(text, ')')+1:])
+		if len(fields) < 20 || terminal == "" && fields[4] == "0" {
+			return time.Time{}
+		}
+		if terminal == "" {
+			terminal = fields[4]
+		}
+		if fields[4] != terminal {
+			ticks, err := strconv.ParseInt(fields[19], 10, 64)
+			if err != nil {
+				return time.Time{}
+			}
+			return bootTime(proc, time.Duration(ticks)*10*time.Millisecond)
+		}
+		if pid, err = strconv.Atoi(fields[1]); err != nil || pid <= 1 {
+			return time.Time{}
+		}
+	}
+	return time.Time{}
+}
+
+// bootTime is the time that is after the start of the computer.
+func bootTime(proc string, after time.Duration) time.Time {
+	data, err := os.ReadFile(filepath.Join(proc, "stat"))
+	if err != nil {
+		return time.Time{}
+	}
+	for line := range strings.Lines(string(data)) {
+		if value, ok := strings.CutPrefix(line, "btime "); ok {
+			if boot, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64); err == nil {
+				return time.Unix(boot, 0).Add(after)
+			}
+		}
+	}
+	return time.Time{}
 }
 
 // fontconfigMatch returns the file that Fontconfig selects for pattern.

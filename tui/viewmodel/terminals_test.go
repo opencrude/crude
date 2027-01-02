@@ -526,7 +526,7 @@ func TestTermDockLayoutSitsRightOfSidebar(t *testing.T) {
 	if lay.TermDockRect.X != lay.SidebarW {
 		t.Fatalf("dock X=%d want SidebarW=%d (panel must not underlap the sidebar)", lay.TermDockRect.X, lay.SidebarW)
 	}
-	if got, want := lay.TermDockRect.W, app.width-lay.SidebarW; got != want {
+	if got, want := lay.TermDockRect.W, app.width-lay.SidebarW-app.agentRailWidth(); got != want {
 		t.Fatalf("dock W=%d want %d", got, want)
 	}
 }

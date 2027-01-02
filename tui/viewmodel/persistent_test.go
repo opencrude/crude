@@ -95,7 +95,7 @@ func TestPersistentHeaderAndSlashReachCodexOnly(t *testing.T) {
 	check("disabled", true)
 	send("/persistent")
 	app.paintShellFrame()
-	if strings.Contains(rowText(app, app.frameTopRow()), "Persistent") {
+	if strings.Contains(rowText(app, app.frameTopRow()), "∞") { // the path of the folder has the name of this test
 		t.Fatal("mode stayed on")
 	}
 	check("high", false)
