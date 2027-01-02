@@ -38,7 +38,7 @@ type EditorPredictionCompleter struct {
 }
 
 // ErrSuggestionsUnconfigured explains a missing suggestion connection.
-var ErrSuggestionsUnconfigured = errors.New("choose a model for Errand in Settings, Errand")
+var ErrSuggestionsUnconfigured = errors.New("in Settings, open Errand and choose a model under Model")
 
 // SuggestionCompleter binds the current Suggestions settings. Errors are
 // written for the user and contain no endpoint or credential.
@@ -51,7 +51,7 @@ func (c *Config) SuggestionCompleter() (EditorPredictionCompleter, error) {
 	stored := profile.Categories[CategoryErrand]
 	errand := c.CategoryConfig(CategoryErrand)
 	if (stored.Enabled != nil && !*stored.Enabled) || (errand.Enabled != nil && !*errand.Enabled) {
-		return EditorPredictionCompleter{}, errors.New("Errand is turned off in Settings, Errand")
+		return EditorPredictionCompleter{}, errors.New("the Errand agent is turned off. In Settings, open Errand and turn it on under Model")
 	}
 	role := CategoryConfig{AccountID: errand.AccountID, Model: errand.Model, ServiceTier: errand.ServiceTier,
 		ModelMaxOutput: errand.ModelMaxOutput, ModelContextWindow: errand.ModelContextWindow}

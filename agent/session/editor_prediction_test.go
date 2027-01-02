@@ -97,7 +97,7 @@ func TestSuggestionCompleterRefusalsAreUserText(t *testing.T) {
 	role := cfg.Agents.Profiles["p"].Categories[CategoryErrand]
 	role.Enabled = &off
 	cfg.Agents.Profiles["p"].Categories[CategoryErrand] = role
-	if _, err := cfg.SuggestionCompleter(); err == nil || !strings.Contains(err.Error(), "turned off") {
+	if _, err := cfg.SuggestionCompleter(); err == nil || !strings.Contains(err.Error(), "turned off") || !strings.Contains(err.Error(), "open Errand") || !strings.Contains(err.Error(), "under Model") {
 		t.Fatalf("disabled Errand: %v", err)
 	}
 	var none *Config
